@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MailScope — Email Header Analyzer</title>
+<style>
+  /* ==========================================================================
+     MailScope Design Tokens (VirusTotal-Inspired Minimal Dark Aesthetic)
+     ========================================================================== */
+  :root {
+    --bg-base: #0b101d;
+    --bg-surface: #12192b;
+    --bg-elevated: #172138;
+    --bg-input: #080d18;
+    --border-subtle: #1f2a44;
+    --border-focus: #3b82f6;
+
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+
+    --accent-blue: #3b82f6;
+    --accent-blue-hover: #2563eb;
+    --accent-blue-soft: rgba(59, 130, 246, 0.14);
+    --accent-blue-light: #60a5fa;
+
+    --status-pass: #22c55e;
+    --status-pass-bg: rgba(34, 197, 94, 0.12);
+    --status-pass-border: rgba(34, 197, 94, 0.35);
+
+    --status-warn: #f59e0b;
+    --status-warn-bg: rgba(245, 158, 11, 0.12);
+    --status-warn-border: rgba(245, 158, 11, 0.35);
+
+    --status-fail: #ef4444;
+    --status-fail-bg: rgba(239, 68, 68, 0.12);
+    --status-fail-border: rgba(239, 68, 68, 0.35);
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    background-image:
+      radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.08) 0%, transparent 45%);
+  }
+
+  /* ==========================================================================
+     Top Navigation Bar
+     ========================================================================== */
+  .navbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(11, 16, 29, 0.88);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .navbar-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--text-primary);
+  }
+
+  .brand-name {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .badge-beta {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--accent-blue-soft);
+    color: var(--accent-blue-light);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+  }
+
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .privacy-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.09);
+    border: 1px solid rgba(34, 197, 94, 0.28);
+    color: #86efac;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--status-pass);
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.65); }
+    70% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+  }
+
+  .nav-link-btn {
+    background: transparent;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+
+  .nav-link-btn:hover {
+    color: var(--text-primary);
+    border-color: #33456b;
+    background: var(--bg-surface);
+  }
+
+  /* ==========================================================================
+     Main Container & Hero Section
+     ========================================================================== */
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 36px 20px 56px;
+  }
+
+  .hero {
+    text-align: center;
+    max-width: 680px;
+    margin: 0 auto 28px;
+  }
+
+  .hero-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 14px;
+    border-radius: 14px;
+    background: var(--accent-blue-soft);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent-blue-light);
+  }
+
+  .hero h1 {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin-bottom: 10px;
+    color: var(--text-primary);
+  }
+
+  .hero p {
+    font-size: 14.5px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  /* ==========================================================================
+     VirusTotal-Style Centered Horizontal Tab Bar
+     ========================================================================== */
+  .mode-tabs {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+
+  .mode-tab {
+    position: relative;
+    padding: 11px 18px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
+    cursor: default;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mode-tab.active {
+    color: var(--accent-blue-light);
+    cursor: pointer;
+  }
+
+  .mode-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent-blue);
+    border-radius: 2px 2px 0 0;
+  }
+
+  .soon-tag {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.1);
+    color: var(--text-muted);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+  }
+
+  /* ==========================================================================
+     Input Card
+     ========================================================================== */
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .input-card {
+    padding: 18px;
+    margin-bottom: 24px;
+  }
+
+  .input-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .input-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .header-textarea {
+    width: 100%;
+    min-height: 190px;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    resize: vertical;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .header-textarea:focus {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+  }
+
+  .header-textarea::placeholder {
+    color: var(--text-muted);
+  }
+
+  .action-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.08s;
+    text-decoration: none;
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn-primary {
+    background: var(--accent-blue);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: var(--accent-blue-hover);
+  }
+
+  .btn-secondary {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
+  }
+
+  .btn-secondary:hover {
+    background: #1e2b47;
+    border-color: #33456b;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-secondary);
+    border-color: var(--border-subtle);
+  }
+
+  .btn-ghost:hover {
+    color: var(--status-fail);
+    border-color: var(--status-fail-border);
+    background: var(--status-fail-bg);
+  }
+
+  .btn-sm {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .hint-text {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* ==========================================================================
+     Results Section (Smooth Reveal)
+     ========================================================================== */
+  .results-section {
+    display: none;
+    animation: fadeUp 0.25s ease-out;
+  }
+
+  .results-section.visible {
+    display: block;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* 1. Verdict Banner */
+  .verdict-banner {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 24px;
+    align-items: center;
+    padding: 22px 24px;
+    margin-bottom: 20px;
+  }
+
+  .gauge-wrap {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .gauge-svg {
+    width: 78px;
+    height: 78px;
+    flex-shrink: 0;
+  }
+
+  .gauge-track {
+    fill: none;
+    stroke: #1f2a44;
+    stroke-width: 7;
+  }
+
+  .gauge-progress {
+    fill: none;
+    stroke: var(--status-pass);
+    stroke-width: 7;
+    stroke-linecap: round;
+    transform: rotate(-90deg);
+    transform-origin: 50% 50%;
+    transition: stroke-dashoffset 0.45s ease, stroke 0.3s ease;
+  }
+
+  .gauge-score {
+    font-size: 19px;
+    font-weight: 800;
+    fill: var(--text-primary);
+    font-family: var(--font-sans);
+  }
+
+  .gauge-sub {
+    font-size: 9px;
+    font-weight: 700;
+    fill: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .auth-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .auth-tile {
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .auth-tile-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+
+  .auth-tile-val {
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    word-break: break-word;
+  }
+
+  .auth-tile.pass { border-color: var(--status-pass-border); background: var(--status-pass-bg); }
+  .auth-tile.pass .auth-tile-val { color: #86efac; }
+
+  .auth-tile.fail { border-color: var(--status-fail-border); background: var(--status-fail-bg); }
+  .auth-tile.fail .auth-tile-val { color: #fca5a5; }
+
+  .auth-tile.neutral { border-color: var(--border-subtle); }
+  .auth-tile.neutral .auth-tile-val { color: var(--text-secondary); }
+
+  .summary-metrics {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    min-width: 200px;
+  }
+
+  .metric-ip {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+  }
+
+  .metric-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+  }
+
+  .pill-pass {
+    background: var(--status-pass-bg);
+    border-color: var(--status-pass-border);
+    color: #86efac;
+  }
+
+  .pill-warn {
+    background: var(--status-warn-bg);
+    border-color: var(--status-warn-border);
+    color: #fde68a;
+  }
+
+  .pill-blue {
+    background: var(--accent-blue-soft);
+    border-color: rgba(59, 130, 246, 0.35);
+    color: var(--accent-blue-light);
+  }
+
+  /* 2. Result Tabs Panel */
+  .result-tabs-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: rgba(8, 13, 24, 0.4);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .result-tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .result-tab-btn {
+    position: relative;
+    padding: 14px 16px;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .result-tab-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .result-tab-btn.active {
+    color: var(--accent-blue-light);
+  }
+
+  .result-tab-btn.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent-blue);
+  }
+
+  .tab-panel {
+    display: none;
+    padding: 22px 24px;
+  }
+
+  .tab-panel.active {
+    display: block;
+  }
+
+  /* Details Tab Key-Value Sections */
+  .detail-section {
+    margin-bottom: 24px;
+  }
+
+  .detail-section:last-child {
+    margin-bottom: 0;
+  }
+
+  .section-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--accent-blue-light);
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .kv-table {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .kv-row {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 16px;
+    padding: 10px 8px;
+    border-bottom: 1px solid rgba(31, 42, 68, 0.55);
+    align-items: center;
+  }
+
+  .kv-row:last-child {
+    border-bottom: none;
+  }
+
+  .kv-key {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .kv-val {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-primary);
+    word-break: break-all;
+  }
+
+  .osint-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .osint-url {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--accent-blue-light);
+    word-break: break-all;
+  }
+
+  .osint-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* SOC Report Tab */
+  .report-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .report-textarea {
+    width: 100%;
+    min-height: 410px;
+    background: var(--bg-input);
+    color: #e2e8f0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    resize: vertical;
+  }
+
+  .report-textarea:focus {
+    outline: none;
+    border-color: var(--border-focus);
+  }
+
+  /* ==========================================================================
+     Footer
+     ========================================================================== */
+  footer {
+    border-top: 1px solid var(--border-subtle);
+    background: rgba(8, 13, 24, 0.6);
+    padding: 20px;
+    margin-top: auto;
+  }
+
+  .footer-inner {
+    max-width: 1040px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .footer-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .footer-link {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .footer-link:hover {
+    color: var(--accent-blue-light);
+  }
+
+  /* ==========================================================================
+     Roadmap / Privacy Modal
+     ========================================================================== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 16, 0.78);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 100;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-box {
+    width: 100%;
+    max-width: 520px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 22px 24px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .modal-title {
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .modal-close {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 2px 6px;
+  }
+
+  .modal-close:hover {
+    color: var(--text-primary);
+  }
+
+  .roadmap-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 14px 0 18px;
+  }
+
+  .roadmap-item {
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12.5px;
+  }
+
+  .roadmap-item strong {
+    display: block;
+    color: var(--text-primary);
+    margin-bottom: 2px;
+  }
+
+  .roadmap-item span {
+    color: var(--text-secondary);
+  }
+
+  /* ==========================================================================
+     Responsive Breakpoints
+     ========================================================================== */
+  @media (max-width: 860px) {
+    .verdict-banner {
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    .summary-metrics {
+      align-items: flex-start;
+    }
+    .metric-pills {
+      justify-content: flex-start;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 24px; }
+    .auth-tiles { grid-template-columns: 1fr; }
+    .kv-row { grid-template-columns: 1fr; gap: 4px; }
+    .privacy-pill span.hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ========================================================================
+     Top Navigation Bar
+     ======================================================================== -->
+<nav class="navbar">
+  <div class="navbar-inner">
+    <a href="#" class="brand" id="brandReset">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+        <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+      </svg>
+      <span class="brand-name">MailScope</span>
+      <span class="badge-beta">BETA</span>
+    </a>
+
+    <div class="nav-right">
+      <div class="privacy-pill" title="All header analysis runs strictly inside your browser">
+        <span class="pulse-dot"></span>
+        <span>100% Client-Side</span>
+        <span class="hide-sm">&middot; Zero Uploads</span>
+      </div>
+      <button type="button" class="nav-link-btn" id="btnOpenRoadmap">Roadmap</button>
+    </div>
+  </div>
+</nav>
+
+<!-- ========================================================================
+     Main Application Area
+     ======================================================================== -->
+<main>
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="hero-icon" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        <path d="M8 10l3 2 3-2"></path>
+      </svg>
+    </div>
+    <h1>Analyze email headers instantly</h1>
+    <p>Extract authentication verdicts, sender infrastructure, and sanitized SOC reports directly in your browser. Nothing is ever sent to a server.</p>
+  </section>
+
+  <!-- Minimal Centered Mode Tabs -->
+  <div class="mode-tabs" role="tablist" aria-label="Analyzer modes">
+    <button type="button" class="mode-tab active" role="tab" aria-selected="true">EMAIL HEADERS</button>
+    <span class="mode-tab" aria-disabled="true">IOC ENRICHMENT <span class="soon-tag">Soon</span></span>
+    <span class="mode-tab" aria-disabled="true">BULK .EML <span class="soon-tag">Soon</span></span>
+  </div>
+
+  <!-- Input Card -->
+  <section class="card input-card">
+    <div class="input-header">
+      <label for="rawInput" class="input-label">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        Raw Email Headers
+      </label>
+      <span class="hint-text">Auto-analyzes on paste</span>
+    </div>
+
+    <textarea
+      id="rawInput"
+      class="header-textarea"
+      spellcheck="false"
+      placeholder="Paste raw RFC 5322 email headers here (from Microsoft Defender, Check Point, Outlook, or Gmail 'Show Original')..."
+    ></textarea>
+
+    <div class="action-bar">
+      <div class="btn-group">
+        <button type="button" class="btn btn-primary" id="btnAnalyze">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          Analyze
+        </button>
+        <button type="button" class="btn btn-secondary" id="btnSample">Load Sample Header</button>
+        <button type="button" class="btn btn-ghost" id="btnClear">Clear</button>
+      </div>
+      <span class="hint-text">Supports RFC 2047 UTF-8 decoding &amp; IP/URL defanging</span>
+    </div>
+  </section>
+
+  <!-- Results Section -->
+  <section id="resultsSection" class="results-section" aria-live="polite">
+    <!-- 1. VirusTotal-Style Verdict Banner -->
+    <div class="card verdict-banner">
+      <!-- Left: Circular Gauge -->
+      <div class="gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 84 84" aria-label="Authentication Score">
+          <circle class="gauge-track" cx="42" cy="42" r="34"></circle>
+          <circle id="gaugeRing" class="gauge-progress" cx="42" cy="42" r="34" stroke-dasharray="213.63" stroke-dashoffset="213.63"></circle>
+          <text id="gaugeScoreText" class="gauge-score" x="42" y="42" text-anchor="middle" dominant-baseline="central">0/3</text>
+          <text class="gauge-sub" x="42" y="59" text-anchor="middle">AUTH</text>
+        </svg>
+      </div>
+
+      <!-- Middle: 3 Status Tiles -->
+      <div class="auth-tiles">
+        <div id="tileSpf" class="auth-tile neutral">
+          <span class="auth-tile-label">SPF</span>
+          <span id="valSpf" class="auth-tile-val">—</span>
+        </div>
+        <div id="tileDkim" class="auth-tile neutral">
+          <span class="auth-tile-label">DKIM</span>
+          <span id="valDkim" class="auth-tile-val">—</span>
+        </div>
+        <div id="tileDmarc" class="auth-tile neutral">
+          <span class="auth-tile-label">DMARC</span>
+          <span id="valDmarc" class="auth-tile-val">—</span>
+        </div>
+      </div>
+
+      <!-- Right: Quick Summary Metrics -->
+      <div class="summary-metrics">
+        <div id="summaryIp" class="metric-ip">IP: —</div>
+        <div id="summaryPills" class="metric-pills"></div>
+      </div>
+    </div>
+
+    <!-- 2. Clean 2-Tab Result Panel -->
+    <div class="card">
+      <div class="result-tabs-header">
+        <div class="result-tabs" role="tablist">
+          <button type="button" class="result-tab-btn active" id="tabBtnDetails" role="tab" aria-selected="true">Details</button>
+          <button type="button" class="result-tab-btn" id="tabBtnReport" role="tab" aria-selected="false">SOC Report (Copy-Ready)</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnQuickCopy">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span id="quickCopyLabel">Copy SOC Report</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Details -->
+      <div id="panelDetails" class="tab-panel active" role="tabpanel">
+        <div class="detail-section">
+          <h2 class="section-title">Message Metadata</h2>
+          <div id="metaTable" class="kv-table"></div>
+        </div>
+
+        <div class="detail-section">
+          <h2 class="section-title">Sender &amp; Header Details</h2>
+          <div id="senderTable" class="kv-table"></div>
+        </div>
+
+        <div class="detail-section">
+          <h2 class="section-title">External OSINT References</h2>
+          <div id="osintTable" class="kv-table"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: SOC Report (Copy-Ready) -->
+      <div id="panelReport" class="tab-panel" role="tabpanel">
+        <div class="report-toolbar">
+          <span class="hint-text">Sanitized plain-text report formatted for ServiceNow, Sentinel, and Defender closure notes.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btnCopyReport">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span id="copyReportLabel">Copy Report</span>
+          </button>
+        </div>
+        <textarea id="socReportOutput" class="report-textarea" spellcheck="false"></textarea>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ========================================================================
+     Footer
+     ======================================================================== -->
+<footer>
+  <div class="footer-inner">
+    <span>All parsing executes locally in your browser via strict client-side JavaScript. Zero telemetry, zero server storage.</span>
+    <div class="footer-links">
+      <button type="button" class="footer-link" id="btnFooterPrivacy">Privacy</button>
+      <button type="button" class="footer-link" id="btnFooterPro">Future Pro Services</button>
+    </div>
+  </div>
+</footer>
+
+<!-- ========================================================================
+     Roadmap & Privacy Modal
+     ======================================================================== -->
+<div id="infoModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="modalTitle" class="modal-title">MailScope Privacy &amp; Roadmap</h3>
+      <button type="button" class="modal-close" id="btnCloseModal" aria-label="Close">&times;</button>
+    </div>
+    <p style="font-size:13px; color:var(--text-secondary);">
+      MailScope is engineered for SOC analysts and security teams. Every byte you paste is parsed strictly in local browser memory with zero outbound requests.
+    </p>
+    <ul class="roadmap-list">
+      <li class="roadmap-item">
+        <strong>v1.0 (Live Now) — Client-Side Header Analyzer</strong>
+        <span>Instant RFC 2047 UTF-8 decoding, SPF/DKIM/DMARC verdicts, IP/URL defanging, and copy-ready SOC reports.</span>
+      </li>
+      <li class="roadmap-item">
+        <strong>Coming Soon — IOC Enrichment</strong>
+        <span>Bring-your-own-key (BYOK) lookups for VirusTotal, AbuseIPDB, and domain reputation without backend storage.</span>
+      </li>
+      <li class="roadmap-item">
+        <strong>Future Pro — Bulk .EML &amp; Team Workspaces</strong>
+        <span>Batch triage for "Not Junk" floods, custom ticket templates, and CSV/Excel tracker exports.</span>
+      </li>
+    </ul>
+    <div style="text-align:right;">
+      <button type="button" class="btn btn-primary btn-sm" id="btnDoneModal">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================
+     Client-Side Header Parsing & UI Logic (Zero External Dependencies)
+     ======================================================================== -->
+<script>
+(function () {
+  "use strict";
+
+  // DOM References
+  var rawInput = document.getElementById("rawInput");
+  var btnAnalyze = document.getElementById("btnAnalyze");
+  var btnSample = document.getElementById("btnSample");
+  var btnClear = document.getElementById("btnClear");
+  var resultsSection = document.getElementById("resultsSection");
+
+  var gaugeRing = document.getElementById("gaugeRing");
+  var gaugeScoreText = document.getElementById("gaugeScoreText");
+  var tileSpf = document.getElementById("tileSpf");
+  var tileDkim = document.getElementById("tileDkim");
+  var tileDmarc = document.getElementById("tileDmarc");
+  var valSpf = document.getElementById("valSpf");
+  var valDkim = document.getElementById("valDkim");
+  var valDmarc = document.getElementById("valDmarc");
+  var summaryIp = document.getElementById("summaryIp");
+  var summaryPills = document.getElementById("summaryPills");
+
+  var metaTable = document.getElementById("metaTable");
+  var senderTable = document.getElementById("senderTable");
+  var osintTable = document.getElementById("osintTable");
+  var socReportOutput = document.getElementById("socReportOutput");
+
+  var tabBtnDetails = document.getElementById("tabBtnDetails");
+  var tabBtnReport = document.getElementById("tabBtnReport");
+  var panelDetails = document.getElementById("panelDetails");
+  var panelReport = document.getElementById("panelReport");
+
+  var btnCopyReport = document.getElementById("btnCopyReport");
+  var copyReportLabel = document.getElementById("copyReportLabel");
+  var btnQuickCopy = document.getElementById("btnQuickCopy");
+  var quickCopyLabel = document.getElementById("quickCopyLabel");
+
+  var infoModal = document.getElementById("infoModal");
+
+  // --------------------------------------------------------------------------
+  // Pure-JS RFC 2047 MIME Header Decoder (No atob / Blob / Uint8Array)
+  // --------------------------------------------------------------------------
+  var B64_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  var B64_MAP = {};
+  for (var bi = 0; bi < B64_ALPHA.length; bi++) {
+    B64_MAP[B64_ALPHA.charAt(bi)] = bi;
+  }
+
+  function b64ToBytes(str) {
+    var clean = String(str || "").replace(/[^A-Za-z0-9+/]/g, "");
+    var bytes = [];
+    for (var i = 0; i < clean.length; i += 4) {
+      var c1 = B64_MAP[clean.charAt(i)];
+      var c2 = i + 1 < clean.length ? B64_MAP[clean.charAt(i + 1)] : -1;
+      var c3 = i + 2 < clean.length ? B64_MAP[clean.charAt(i + 2)] : -1;
+      var c4 = i + 3 < clean.length ? B64_MAP[clean.charAt(i + 3)] : -1;
+      if (c1 === undefined || c2 === undefined || c2 < 0) break;
+      bytes.push((c1 << 2) | (c2 >> 4));
+      if (c3 !== undefined && c3 >= 0) bytes.push(((c2 & 15) << 4) | (c3 >> 2));
+      if (c4 !== undefined && c4 >= 0) bytes.push(((c3 & 3) << 6) | c4);
+    }
+    return bytes;
+  }
+
+  function qHeaderToBytes(str) {
+    var s = String(str || "").replace(/_/g, " ");
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      if (s.charAt(i) === "=" && i + 2 < s.length && /^[0-9A-Fa-f]{2}$/.test(s.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(s.slice(i + 1, i + 3), 16));
+        i += 2;
+      } else {
+        bytes.push(s.charCodeAt(i));
+      }
+    }
+    return bytes;
+  }
+
+  function bytesToText(bytes, charset) {
+    var cs = String(charset || "utf-8").toLowerCase().trim();
+    var isUtf8 = (cs === "utf-8" || cs === "utf8");
+    var chunks = [];
+    var i = 0;
+    var len = bytes.length;
+    while (i < len) {
+      var b1 = bytes[i++] & 255;
+      if (!isUtf8 || b1 < 0x80) {
+        chunks.push(String.fromCharCode(b1));
+      } else if ((b1 & 0xe0) === 0xc0 && i < len) {
+        var b2 = bytes[i++] & 255;
+        if ((b2 & 0xc0) === 0x80) {
+          chunks.push(String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f)));
+        } else {
+          chunks.push(String.fromCharCode(b1));
+          i--;
+        }
+      } else if ((b1 & 0xf0) === 0xe0 && i + 1 < len) {
+        var b2 = bytes[i++] & 255;
+        var b3 = bytes[i++] & 255;
+        if ((b2 & 0xc0) === 0x80 && (b3 & 0xc0) === 0x80) {
+          chunks.push(String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)));
+        } else {
+          chunks.push(String.fromCharCode(b1));
+          i -= 2;
+        }
+      } else if ((b1 & 0xf8) === 0xf0 && i + 2 < len) {
+        var b2 = bytes[i++] & 255;
+        var b3 = bytes[i++] & 255;
+        var b4 = bytes[i++] & 255;
+        if ((b2 & 0xc0) === 0x80 && (b3 & 0xc0) === 0x80 && (b4 & 0xc0) === 0x80) {
+          var cp = ((b1 & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
+          cp -= 0x10000;
+          chunks.push(String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff)));
+        } else {
+          chunks.push(String.fromCharCode(b1));
+          i -= 3;
+        }
+      } else {
+        chunks.push(String.fromCharCode(b1));
+      }
+    }
+    return chunks.join("");
+  }
+
+  function decodeMimeWords(str) {
+    if (!str) return "";
+    var s = String(str).replace(/(\?=)[ \t]+(=\?)/g, "$1$2");
+    return s.replace(/(?:=\?[^?]+\?[BQ]\?[^?]*\?=)+/gi, function (group) {
+      var tokenRe = /=\?([^?]+)\?([BQ])\?([^?]*)\?=/gi;
+      var m, out = "", curCs = "", curBytes = [];
+      while ((m = tokenRe.exec(group)) !== null) {
+        var cs = m[1].toLowerCase().trim();
+        var bytes = m[2].toUpperCase() === "B" ? b64ToBytes(m[3]) : qHeaderToBytes(m[3]);
+        if (curBytes.length && cs !== curCs) {
+          out += bytesToText(curBytes, curCs);
+          curBytes = [];
+        }
+        curCs = cs;
+        for (var i = 0; i < bytes.length; i++) curBytes.push(bytes[i]);
+      }
+      if (curBytes.length) out += bytesToText(curBytes, curCs);
+      return out;
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Parsing & Defanging Helpers
+  // --------------------------------------------------------------------------
+  function extractAddress(str) {
+    var m = String(str || "").match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  function extractDomain(val) {
+    var s = String(val || "").trim().toLowerCase();
+    if (!s) return "";
+    if (s.indexOf("@") !== -1) return s.split("@").pop().replace(/[>;\s].*$/, "");
+    return s.replace(/[<>]/g, "").split(/[;\s]/)[0];
+  }
+
+  function isPrivateIp(ip) {
+    return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.)/.test(ip);
+  }
+
+  function defangIp(ip) {
+    return String(ip || "").replace(/\./g, "[.]");
+  }
+
+  function defangUrl(url) {
+    var s = String(url || "").trim();
+    s = s.replace(/^https:\/\//i, "hxxps://").replace(/^http:\/\//i, "hxxp://");
+    s = s.replace(/^(hxxps?:\/\/)([^\/?#]+)/i, function (_, proto, host) {
+      return proto + host.replace(/\./g, "[.]");
+    });
+    return s;
+  }
+
+  function defangInlineUrls(text) {
+    return String(text || "").replace(/https?:\/\/[^\s<>,"')]+/gi, function (u) {
+      return defangUrl(u);
+    });
+  }
+
+  function toPassFail(rawStatus) {
+    var s = String(rawStatus || "").toLowerCase().trim();
+    if (!s) return "";
+    if (s === "pass") return "Pass";
+    if (s === "fail" || s === "hardfail") return "Fail";
+    if (s === "softfail") return "Fail (SoftFail)";
+    if (s === "none") return "Fail (None)";
+    if (s === "bestguesspass") return "Fail (No DMARC Record / BestGuessPass)";
+    if (s === "neutral") return "Fail (Neutral)";
+    if (s === "temperror" || s === "permerror") return "Fail (" + s + ")";
+    return "Fail (" + rawStatus + ")";
+  }
+
+  // --------------------------------------------------------------------------
+  // Core Header Parser
+  // --------------------------------------------------------------------------
+  function parseHeaders(text) {
+    var norm = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var splitAt = norm.indexOf("\n\n");
+    var headerPart = splitAt !== -1 ? norm.slice(0, splitAt) : norm;
+
+    // Unfold multi-line RFC 5322 headers
+    var lines = headerPart.replace(/\n[ \t]+/g, " ").split("\n");
+    var hdrs = {};
+    for (var i = 0; i < lines.length; i++) {
+      var m = lines[i].match(/^([A-Za-z0-9-]+):\s*(.*)$/);
+      if (m) {
+        var key = m[1].toLowerCase();
+        if (!hdrs[key]) hdrs[key] = [];
+        hdrs[key].push(m[2].trim());
+      }
+    }
+
+    function first(k) { return hdrs[k] && hdrs[k].length ? hdrs[k][0] : ""; }
+    function all(k) { return hdrs[k] ? hdrs[k].join(" ; ") : ""; }
+
+    var subject = decodeMimeWords(first("subject"));
+    var fromVal = decodeMimeWords(first("from"));
+    var replyTo = decodeMimeWords(first("reply-to"));
+    var toVal = decodeMimeWords(first("to") || first("x-cloud-sec-av-receiver"));
+    var ccVal = decodeMimeWords(first("cc"));
+    var dateVal = first("date") || first("x-ms-exchange-crosstenant-originalarrivaltime") || first("x-ms-exchange-cross-tenant-originalarrivaltime");
+    var msgId = first("message-id");
+    var listUnsub = first("list-unsubscribe");
+
+    var authRes = all("authentication-results");
+    var spfHdr = all("received-spf");
+    var forefront = all("x-forefront-antispam-report");
+    var msAnti = all("x-microsoft-antispam");
+
+    // Return-Path / Envelope From
+    var rpHeader = first("return-path").replace(/[<>]/g, "").trim();
+    var cpSender = first("x-cloud-sec-av-sender");
+    var smtpMf = (authRes.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "";
+    var returnPath = rpHeader || cpSender || smtpMf;
+
+    // SPF, DKIM, DMARC Pass/Fail from Authentication-Results
+    var spfRaw = "";
+    var dkimStatuses = [];
+    var dmarcRaw = "";
+
+    var parts = authRes.split(";");
+    for (var j = 0; j < parts.length; j++) {
+      var seg = parts[j].trim();
+      var mm;
+      if (!spfRaw && (mm = seg.match(/\bspf=([a-z0-9_-]+)/i))) spfRaw = mm[1];
+      if ((mm = seg.match(/\bdkim=([a-z0-9_-]+)/i))) dkimStatuses.push(mm[1].toLowerCase());
+      if (!dmarcRaw && (mm = seg.match(/\bdmarc=([a-z0-9_-]+)/i))) dmarcRaw = mm[1];
+    }
+
+    if (!spfRaw && spfHdr) {
+      var spfFallback = spfHdr.match(/^\s*([a-z]+)/i);
+      if (spfFallback) spfRaw = spfFallback[1];
+    }
+
+    var dkimRaw = "";
+    if (dkimStatuses.indexOf("pass") !== -1) {
+      dkimRaw = "pass";
+    } else if (dkimStatuses.length) {
+      dkimRaw = dkimStatuses[0];
+    }
+
+    // Sender IP
+    var senderIp =
+      (forefront.match(/CIP:([0-9]{1,3}(?:\.[0-9]{1,3}){3})/i) || [])[1] ||
+      (spfHdr.match(/client-ip=([0-9]{1,3}(?:\.[0-9]{1,3}){3})/i) || [])[1] ||
+      (authRes.match(/sender IP is ([0-9]{1,3}(?:\.[0-9]{1,3}){3})/i) || [])[1] || "";
+
+    if (!senderIp) {
+      var recIps = all("received").match(/\b([0-9]{1,3}(?:\.[0-9]{1,3}){3})\b/g) || [];
+      for (var k = 0; k < recIps.length; k++) {
+        if (!isPrivateIp(recIps[k])) { senderIp = recIps[k]; break; }
+      }
+    }
+
+    var country = (forefront.match(/CTRY:([A-Z]{2})/i) || [])[1] || "";
+    var scl = (forefront.match(/SCL:(-?\d+)/i) || [])[1] || "";
+    var bcl = (msAnti.match(/BCL:(\d+)/i) || [])[1] || "";
+
+    var fromDom = extractDomain(extractAddress(fromVal));
+    var rpDom = extractDomain(returnPath);
+    var domainMatch = null;
+    var domainCheck = "";
+    if (fromDom && rpDom) {
+      domainMatch = (fromDom === rpDom);
+      domainCheck = domainMatch
+        ? "Match (" + fromDom + ")"
+        : "Different (From: " + fromDom + " | Return-Path: " + rpDom + ")";
+    }
+
+    return {
+      subject: subject,
+      fromVal: fromVal,
+      replyTo: replyTo,
+      toVal: toVal,
+      ccVal: ccVal,
+      returnPath: returnPath,
+      dateVal: dateVal,
+      msgId: msgId,
+      spf: toPassFail(spfRaw),
+      dkim: toPassFail(dkimRaw),
+      dmarc: toPassFail(dmarcRaw),
+      domainMatch: domainMatch,
+      domainCheck: domainCheck,
+      fromDom: fromDom,
+      senderIp: senderIp,
+      defangedIp: senderIp ? defangIp(senderIp) : "",
+      country: country,
+      scl: scl,
+      bcl: bcl,
+      defangedListUnsub: listUnsub ? defangInlineUrls(listUnsub) : ""
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // Build Exact Plain-Text SOC Report
+  // --------------------------------------------------------------------------
+  function buildSocReport(d) {
+    var linesOut = [];
+    linesOut.push("Sub: " + d.subject);
+    linesOut.push("From: " + d.fromVal);
+    if (d.replyTo) linesOut.push("Reply-To: " + d.replyTo);
+    linesOut.push("To: " + d.toVal);
+    if (d.ccVal) linesOut.push("Cc: " + d.ccVal);
+    linesOut.push("Return Path: " + d.returnPath);
+    if (d.dateVal) linesOut.push("Date: " + d.dateVal);
+    if (d.msgId) linesOut.push("Message-ID: " + d.msgId);
+
+    linesOut.push("");
+    linesOut.push("Email Authentication:");
+    linesOut.push("SPF: " + d.spf);
+    linesOut.push("DKIM: " + d.dkim);
+    linesOut.push("DMARC: " + d.dmarc);
+
+    linesOut.push("");
+    linesOut.push("Sender & Header Details:");
+    if (d.domainCheck) linesOut.push("From vs Return-Path Domain: " + d.domainCheck);
+    linesOut.push("Sender IP: " + d.defangedIp);
+    if (d.country) linesOut.push("Country: " + d.country);
+    if (d.scl !== "") linesOut.push("SCL: " + d.scl);
+    if (d.bcl !== "") linesOut.push("BCL: " + d.bcl);
+    if (d.defangedListUnsub) linesOut.push("List-Unsubscribe: " + d.defangedListUnsub);
+
+    linesOut.push("");
+    linesOut.push("Reference:");
+    if (d.senderIp) {
+      linesOut.push("AbuseIPDB (IP): https://www.abuseipdb.com/check/" + d.senderIp);
+      linesOut.push("VirusTotal (IP): https://www.virustotal.com/gui/ip-address/" + d.senderIp);
+    } else {
+      linesOut.push("AbuseIPDB (IP): ");
+      linesOut.push("VirusTotal (IP): ");
+    }
+    if (d.fromDom) {
+      linesOut.push("VirusTotal (Domain): https://www.virustotal.com/gui/domain/" + d.fromDom);
+      linesOut.push("MXToolbox (DMARC/SPF): https://mxtoolbox.com/SuperTool.aspx?action=dmarc%3a" + d.fromDom);
+    }
+
+    return linesOut.join("\n");
+  }
+
+  // --------------------------------------------------------------------------
+  // Clipboard Utility (iframe-safe fallback with execCommand)
+  // --------------------------------------------------------------------------
+  function copyText(text, onDone) {
+    if (!text) return;
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (onDone) onDone();
+    } catch (e) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          if (onDone) onDone();
+        });
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // DOM Rendering Helpers (Safe textContent, zero innerHTML XSS risk)
+  // --------------------------------------------------------------------------
+  function clearEl(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function createKvRow(label, value) {
+    var row = document.createElement("div");
+    row.className = "kv-row";
+
+    var k = document.createElement("div");
+    k.className = "kv-key";
+    k.textContent = label;
+
+    var v = document.createElement("div");
+    v.className = "kv-val";
+    v.textContent = value || "—";
+
+    row.appendChild(k);
+    row.appendChild(v);
+    return row;
+  }
+
+  function createOsintRow(label, url) {
+    var row = document.createElement("div");
+    row.className = "kv-row";
+
+    var k = document.createElement("div");
+    k.className = "kv-key";
+    k.textContent = label;
+
+    var v = document.createElement("div");
+    v.className = "osint-row";
+
+    var urlSpan = document.createElement("span");
+    urlSpan.className = "osint-url";
+    urlSpan.textContent = url || "Not available";
+
+    v.appendChild(urlSpan);
+
+    if (url) {
+      var actions = document.createElement("div");
+      actions.className = "osint-actions";
+
+      var copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-secondary btn-sm";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", function () {
+        copyText(url, function () {
+          copyBtn.textContent = "Copied!";
+          setTimeout(function () { copyBtn.textContent = "Copy"; }, 1400);
+        });
+      });
+
+      var openLink = document.createElement("a");
+      openLink.href = url;
+      openLink.target = "_blank";
+      openLink.rel = "noopener noreferrer";
+      openLink.className = "btn btn-secondary btn-sm";
+      openLink.textContent = "Open ↗";
+
+      actions.appendChild(copyBtn);
+      actions.appendChild(openLink);
+      v.appendChild(actions);
+    }
+
+    row.appendChild(k);
+    row.appendChild(v);
+    return row;
+  }
+
+  function updateAuthTile(tileEl, valEl, statusText) {
+    tileEl.className = "auth-tile";
+    if (statusText === "Pass") {
+      tileEl.classList.add("pass");
+      valEl.textContent = "✓ Pass";
+    } else if (statusText && statusText.indexOf("Fail") === 0) {
+      tileEl.classList.add("fail");
+      valEl.textContent = "✕ " + statusText;
+    } else {
+      tileEl.classList.add("neutral");
+      valEl.textContent = "Not Present";
+    }
+  }
+
+  function renderResults(d) {
+    // 1. Gauge Calculation
+    var statuses = [d.spf, d.dkim, d.dmarc];
+    var passCount = 0;
+    var hasFail = false;
+    for (var i = 0; i < statuses.length; i++) {
+      if (statuses[i] === "Pass") passCount++;
+      else if (statuses[i] && statuses[i].indexOf("Fail") === 0) hasFail = true;
+    }
+
+    var circumference = 2 * Math.PI * 34; // ~213.63
+    var offset = circumference - (passCount / 3) * circumference;
+    gaugeRing.style.strokeDasharray = circumference.toFixed(2);
+    gaugeRing.style.strokeDashoffset = offset.toFixed(2);
+    gaugeScoreText.textContent = passCount + "/3";
+
+    if (passCount === 3) {
+      gaugeRing.style.stroke = "#22c55e";
+    } else if (passCount === 0 || hasFail) {
+      gaugeRing.style.stroke = "#ef4444";
+    } else {
+      gaugeRing.style.stroke = "#f59e0b";
+    }
+
+    // 2. Auth Tiles
+    updateAuthTile(tileSpf, valSpf, d.spf);
+    updateAuthTile(tileDkim, valDkim, d.dkim);
+    updateAuthTile(tileDmarc, valDmarc, d.dmarc);
+
+    // 3. Summary Metrics
+    summaryIp.textContent = d.defangedIp ? "IP: " + d.defangedIp : "IP: Not Found";
+    clearEl(summaryPills);
+
+    if (d.domainMatch !== null) {
+      var alignPill = document.createElement("span");
+      alignPill.className = "pill " + (d.domainMatch ? "pill-pass" : "pill-warn");
+      alignPill.textContent = d.domainMatch ? "Domain: Match" : "Domain: Different";
+      summaryPills.appendChild(alignPill);
+    }
+    if (d.country) {
+      var ctryPill = document.createElement("span");
+      ctryPill.className = "pill pill-blue";
+      ctryPill.textContent = "CTRY: " + d.country;
+      summaryPills.appendChild(ctryPill);
+    }
+    if (d.scl !== "") {
+      var sclPill = document.createElement("span");
+      sclPill.className = "pill";
+      sclPill.textContent = "SCL: " + d.scl;
+      summaryPills.appendChild(sclPill);
+    }
+    if (d.bcl !== "") {
+      var bclPill = document.createElement("span");
+      bclPill.className = "pill";
+      bclPill.textContent = "BCL: " + d.bcl;
+      summaryPills.appendChild(bclPill);
+    }
+
+    // 4. Details Tab — Section A: Message Metadata
+    clearEl(metaTable);
+    metaTable.appendChild(createKvRow("Subject", d.subject));
+    metaTable.appendChild(createKvRow("From", d.fromVal));
+    if (d.replyTo) metaTable.appendChild(createKvRow("Reply-To", d.replyTo));
+    metaTable.appendChild(createKvRow("To", d.toVal));
+    if (d.ccVal) metaTable.appendChild(createKvRow("Cc", d.ccVal));
+    metaTable.appendChild(createKvRow("Return Path", d.returnPath));
+    if (d.dateVal) metaTable.appendChild(createKvRow("Date", d.dateVal));
+    if (d.msgId) metaTable.appendChild(createKvRow("Message-ID", d.msgId));
+
+    // 5. Details Tab — Section B: Sender & Header Details
+    clearEl(senderTable);
+    if (d.domainCheck) senderTable.appendChild(createKvRow("From vs Return-Path Domain", d.domainCheck));
+    senderTable.appendChild(createKvRow("Sender IP (Defanged)", d.defangedIp));
+    if (d.country) senderTable.appendChild(createKvRow("Country", d.country));
+    if (d.scl !== "") senderTable.appendChild(createKvRow("SCL", d.scl));
+    if (d.bcl !== "") senderTable.appendChild(createKvRow("BCL", d.bcl));
+    if (d.defangedListUnsub) senderTable.appendChild(createKvRow("List-Unsubscribe (Defanged)", d.defangedListUnsub));
+
+    // 6. Details Tab — Section C: External OSINT References
+    clearEl(osintTable);
+    osintTable.appendChild(createOsintRow("AbuseIPDB (IP)", d.senderIp ? "https://www.abuseipdb.com/check/" + d.senderIp : ""));
+    osintTable.appendChild(createOsintRow("VirusTotal (IP)", d.senderIp ? "https://www.virustotal.com/gui/ip-address/" + d.senderIp : ""));
+    if (d.fromDom) {
+      osintTable.appendChild(createOsintRow("VirusTotal (Domain)", "https://www.virustotal.com/gui/domain/" + d.fromDom));
+      osintTable.appendChild(createOsintRow("MXToolbox (DMARC/SPF)", "https://mxtoolbox.com/SuperTool.aspx?action=dmarc%3a" + d.fromDom));
+    }
+
+    // 7. SOC Report Tab
+    socReportOutput.value = buildSocReport(d);
+
+    // Reveal results smoothly
+    resultsSection.classList.add("visible");
+  }
+
+  function runAnalysis() {
+    var raw = rawInput.value.trim();
+    if (!raw) {
+      resultsSection.classList.remove("visible");
+      socReportOutput.value = "";
+      return;
+    }
+    try {
+      var parsed = parseHeaders(raw);
+      renderResults(parsed);
+    } catch (err) {
+      socReportOutput.value = "Error parsing headers: " + err.message;
+      resultsSection.classList.add("visible");
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Event Listeners
+  // --------------------------------------------------------------------------
+  rawInput.addEventListener("input", runAnalysis);
+  btnAnalyze.addEventListener("click", runAnalysis);
+
+  btnClear.addEventListener("click", function () {
+    rawInput.value = "";
+    resultsSection.classList.remove("visible");
+    socReportOutput.value = "";
+    rawInput.focus();
+  });
+
+  btnSample.addEventListener("click", function () {
+    rawInput.value = [
+      "Received: from a48-42.smtp-out.amazonses.com (198.51.100.42) by",
+      " MI3PEPF00008481.mail.protection.outlook.com (10.167.240.168) with Microsoft",
+      " SMTP Server (version=TLS1_3) id 15.21.639.5; Sun, 22 Nov 2026 10:15:39 +0000",
+      "Authentication-Results: mx.microsoft.com 1; spf=pass (sender IP is",
+      " 198.51.100.42) smtp.mailfrom=amazonses.com; dkim=pass (signature was verified)",
+      " header.d=global-press.org; dkim=pass (signature was verified)",
+      " header.d=amazonses.com; dmarc=pass action=none",
+      " header.from=mail.global-press.org; compauth=pass reason=100",
+      "Received-SPF: Pass (protection.outlook.com: domain of amazonses.com designates",
+      " 198.51.100.42 as permitted sender) client-ip=198.51.100.42;",
+      "From: =?UTF-8?Q?Global_Media_Desk_=E2=80=94_Communications?= <press@mail.global-press.org>",
+      "To: analyst.team@enterprise.org",
+      "Subject: =?UTF-8?Q?Communiqu=C3=A9:_2026_Annual_Summit_Results_=26_Media_Briefing?=",
+      "Date: Sun, 22 Nov 2026 10:15:39 +0000",
+      "Message-ID: <010001a1ffb8-3652cac1-000000@email.amazonses.com>",
+      "List-Unsubscribe: <https://tracking.global-press.org/unsubscribe?id=98421>",
+      "X-Microsoft-Antispam: BCL:4;ARA:13230040;",
+      "X-Forefront-Antispam-Report: CIP:198.51.100.42;CTRY:US;LANG:en;SCL:1;",
+      "X-CLOUD-SEC-AV-Receiver: analyst.team@enterprise.org",
+      "X-CLOUD-SEC-AV-Sender: 010001a1ffb8-000000@amazonses.com"
+    ].join("\n");
+    runAnalysis();
+  });
+
+  // Result Tabs Switching
+  function activateTab(tab) {
+    var isDetails = (tab === "details");
+    tabBtnDetails.classList.toggle("active", isDetails);
+    tabBtnDetails.setAttribute("aria-selected", isDetails ? "true" : "false");
+    panelDetails.classList.toggle("active", isDetails);
+
+    tabBtnReport.classList.toggle("active", !isDetails);
+    tabBtnReport.setAttribute("aria-selected", !isDetails ? "true" : "false");
+    panelReport.classList.toggle("active", !isDetails);
+  }
+
+  tabBtnDetails.addEventListener("click", function () { activateTab("details"); });
+  tabBtnReport.addEventListener("click", function () { activateTab("report"); });
+
+  // Copy Report Buttons
+  function triggerCopyFeedback(labelEl, defaultText) {
+    copyText(socReportOutput.value, function () {
+      labelEl.textContent = "Copied!";
+      setTimeout(function () { labelEl.textContent = defaultText; }, 1600);
+    });
+  }
+
+  btnCopyReport.addEventListener("click", function () {
+    triggerCopyFeedback(copyReportLabel, "Copy Report");
+  });
+
+  btnQuickCopy.addEventListener("click", function () {
+    triggerCopyFeedback(quickCopyLabel, "Copy SOC Report");
+  });
+
+  // Brand Reset
+  document.getElementById("brandReset").addEventListener("click", function (e) {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  // Roadmap / Privacy Modal
+  function openModal() { infoModal.classList.add("open"); }
+  function closeModal() { infoModal.classList.remove("open"); }
+
+  document.getElementById("btnOpenRoadmap").addEventListener("click", openModal);
+  document.getElementById("btnFooterPrivacy").addEventListener("click", openModal);
+  document.getElementById("btnFooterPro").addEventListener("click", openModal);
+  document.getElementById("btnCloseModal").addEventListener("click", closeModal);
+  document.getElementById("btnDoneModal").addEventListener("click", closeModal);
+  infoModal.addEventListener("click", function (e) {
+    if (e.target === infoModal) closeModal();
+  });
+})();
+</script>
+</body>
+</html>

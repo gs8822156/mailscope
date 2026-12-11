@@ -1846,6 +1846,16 @@
 <style>
 
 /* ---- analyst module (alignment / signals / links / attachments / chain / export) ---- */
+/* tighten the app's own field tables: 220px label column wastes half the row */
+#panelDetails .kv-row{grid-template-columns:152px 1fr;gap:12px;padding:7px 2px}
+#panelDetails .detail-section{margin-bottom:15px}
+.ms-osint{display:flex;flex-wrap:wrap;gap:6px}
+.ms-osint a{font-size:11.5px;color:var(--text-secondary);border:1px solid var(--border-subtle);
+  border-radius:999px;padding:4px 10px;text-decoration:none;white-space:nowrap}
+.ms-osint a:hover{border-color:var(--border-focus);color:var(--text-primary)}
+@media (max-width:560px){
+  #panelDetails .kv-row{grid-template-columns:1fr;gap:2px;padding:7px 2px}
+}
 .ms-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .ms-counts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin:10px 0 4px}
 .ms-more{font-size:12.5px}
@@ -2175,9 +2185,6 @@
       // the hash is shown inside the attachment detail — repeating it here is noise
       if (a.doubleExt) signals.push("Attachment uses a double extension: " + a.name);
     });
-    if (d.chain.length && d.chain[0] && d.chain[0].ip) {
-      signals.push("First hop: " + d.chain[0].ip + " (" + (d.chain[0].from || "unknown HELO") + ").");
-    }
     if (d.msgId && d.fromDom) {
       var midDom = (d.msgId.match(/@([^>]+)>?$/) || [])[1] || "";
       if (midDom && midDom.indexOf(d.fromDom) === -1) signals.push("Message-ID domain (" + midDom + ") differs from the From domain.");
@@ -2347,6 +2354,8 @@
     // so anything appended there is lost. Keep the data and compose at copy time instead.
     lastData = d;
 
+    compactBase();
+
     // wire the buttons
     host.querySelectorAll("[data-ms]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -2401,6 +2410,33 @@
     lines.push("");
     lines.push("--- " + MARK + " (no verdict by design: authentication is a fact about a domain, not intent)");
     return lines.join("\n");
+  }
+
+  // Collapse the app's OSINT table (one row per link) into a single chip row.
+  // Runs after every base re-render; the table is rebuilt each time, so detect rows, not a flag.
+  function compactBase() {
+    var t = document.getElementById("osintTable");
+    if (!t) return;
+    var rows = t.querySelectorAll(".kv-row");
+    if (!rows.length) return;
+    var bar = document.createElement("div");
+    bar.className = "ms-osint";
+    Array.prototype.forEach.call(rows, function (row) {
+      var a = row.querySelector("a");
+      if (!a || !a.getAttribute("href")) return;
+      var key = row.querySelector(".kv-key");
+      // the visible label sits in the key cell ("AbuseIPDB (IP)"), the anchor just says "Open"
+      var label = key ? key.textContent.replace(/\bOpen\b\s*↗?/i, "").trim() : "";
+      if (!label) label = (a.textContent || "").replace(/\bOpen\b\s*↗?/i, "").trim() || "Open";
+      var l = document.createElement("a");
+      l.href = a.getAttribute("href");
+      l.target = "_blank";
+      l.rel = "noopener noreferrer";
+      l.textContent = label;
+      bar.appendChild(l);
+    });
+    t.innerHTML = "";
+    t.appendChild(bar);
   }
 
   function copy(text, btn) {

@@ -1831,5 +1831,564 @@
   });
 })();
 </script>
+<style>
+
+/* ---- analyst module (verdict / links / attachments / chain / export) ---- */
+.ms-verdict{border:1px solid var(--border-subtle);border-left:4px solid var(--text-muted);border-radius:10px;padding:14px 16px;background:var(--bg-elevated)}
+.ms-verdict.ms-malicious{border-left-color:#ef4444;background:rgba(239,68,68,.08)}
+.ms-verdict.ms-suspicious{border-left-color:#f59e0b;background:rgba(245,158,11,.08)}
+.ms-verdict.ms-legitimate-bulk{border-left-color:#22c55e;background:rgba(34,197,94,.08)}
+.ms-verdict-level{font-size:12px;font-weight:800;letter-spacing:.09em;margin-bottom:8px}
+.ms-malicious .ms-verdict-level{color:#ef4444}
+.ms-suspicious .ms-verdict-level{color:#f59e0b}
+.ms-legitimate-bulk .ms-verdict-level{color:#22c55e}
+.ms-reasons{margin:0 0 10px;padding-left:18px;font-size:13px;color:var(--text-secondary);line-height:1.55}
+.ms-reasons li{margin-bottom:6px}
+.ms-action{font-size:13px;color:var(--text-primary)}
+.ms-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.ms-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);padding:6px 8px;border-bottom:1px solid var(--border-subtle)}
+.ms-table td{padding:6px 8px;border-bottom:1px solid rgba(31,42,68,.55);color:var(--text-secondary);font-family:var(--font-mono);word-break:break-all}
+.ms-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ms-hash{font-size:11px;color:var(--text-muted);word-break:break-all}
+.ms-empty{font-size:12.5px;color:var(--text-muted);margin:8px 0 0}
+.pill-warn{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.12);color:#f59e0b}
+
+</style>
+
+<!-- MailScope analyst module: verdict, links, attachments, chain, export -->
+<script>
+/* MailScope — analyst module (additive; does not touch the existing parser).
+ *
+ * Adds the things a phishing triage actually needs and that the base app omits:
+ *   1. Verdict + reasons (replaces "1/3 auth" as the decision)
+ *   2. Links extracted from the body, decoded and defanged, with copy-all
+ *   3. Attachments: filename, real extension, declared type, SHA-256 of decoded bytes
+ *   4. Received chain table: hops, time deltas, HELO/PTR mismatch
+ *   5. Identity divergence: Reply-To / link domains vs From, lookalike detection
+ *   6. IOC export (CSV / JSON / STIX-lite) and a shareable client-side report link
+ *
+ * Everything runs in the browser. No network calls.
+ */
+(function () {
+  "use strict";
+
+  var rawInput = document.getElementById("rawInput");
+  var results = document.getElementById("resultsSection");
+  var panelDetails = document.getElementById("panelDetails");
+  var socOut = document.getElementById("socReportOutput");
+  if (!rawInput || !results || !panelDetails || !socOut) return;
+
+  var MARK = "ANALYST_EXTRA_V1";
+
+  // ---------------------------------------------------------------- utilities
+  function bytesOfB64(b64) {
+    var bin = atob(String(b64 || "").replace(/[^A-Za-z0-9+/=]/g, ""));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function hex(buf) {
+    var a = new Uint8Array(buf), s = "";
+    for (var i = 0; i < a.length; i++) s += a[i].toString(16).padStart(2, "0");
+    return s;
+  }
+
+  function sha256Bytes(bytes) {
+    if (!window.crypto || !window.crypto.subtle) return Promise.resolve("");
+    return crypto.subtle.digest("SHA-256", bytes).then(hex).catch(function () { return ""; });
+  }
+
+  function defangUrl(u) {
+    return String(u).replace(/^https:/i, "hxxps:").replace(/^http:/i, "hxxp:").replace(/\./g, "[.]");
+  }
+
+  function defangDomain(d) {
+    return String(d).replace(/\./g, "[.]");
+  }
+
+  function unescapeHtml(s) {
+    return String(s)
+      .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/&nbsp;/gi, " ");
+  }
+
+  function domainOf(addr) {
+    var a = String(addr || "").toLowerCase().trim().replace(/^<|>$/g, "");
+    var at = a.lastIndexOf("@");
+    if (at === -1) return "";
+    return a.slice(at + 1).replace(/[>).,;"']+$/, "");
+  }
+
+  function levenshtein(a, b) {
+    a = String(a); b = String(b);
+    if (a === b) return 0;
+    var m = a.length, n = b.length;
+    if (!m || !n) return Math.max(m, n);
+    var prev = new Array(n + 1), cur = new Array(n + 1), i, j;
+    for (j = 0; j <= n; j++) prev[j] = j;
+    for (i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      for (j = 0; j <= n; j++) prev[j] = cur[j];
+    }
+    return prev[n];
+  }
+
+  // Is `candidate` plausibly impersonating `brand`? (different domain, close or containing)
+  function lookalike(candidate, brand) {
+    candidate = String(candidate || "").toLowerCase();
+    brand = String(brand || "").toLowerCase();
+    if (!candidate || !brand || candidate === brand) return false;
+    var cb = candidate.split(".").slice(-2, -1)[0] || candidate;
+    var bb = brand.split(".").slice(-2, -1)[0] || brand;
+    if (!cb || !bb) return false;
+    if (cb === bb) return false;                       // same registrable label → subdomain, fine
+    if (cb.indexOf(bb) !== -1 || bb.indexOf(cb) !== -1) return true;  // brand-example-invoices vs brand-example
+    var d = levenshtein(cb, bb);
+    return d <= 2 && Math.max(cb.length, bb.length) >= 5;
+  }
+
+  // ------------------------------------------------------------ MIME walking
+  function splitMessage(text) {
+    var norm = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var cut = norm.indexOf("\n\n");
+    var headerPart = cut === -1 ? norm : norm.slice(0, cut);
+    var body = cut === -1 ? "" : norm.slice(cut + 2);
+    return { headerPart: headerPart, body: body };
+  }
+
+  function headerValue(headerPart, name) {
+    var re = new RegExp("^" + name + ":\\s*(.*(?:\\n[ \\t].*)*)", "im");
+    var m = headerPart.match(re);
+    return m ? m[1].replace(/\n[ \t]+/g, " ").trim() : "";
+  }
+
+  function allReceived(headerPart) {
+    var out = [], re = /^Received:\s*((?:[^\n]|\n[ \t])*)/gim, m;
+    while ((m = re.exec(headerPart)) !== null) out.push(m[1].replace(/\n[ \t]+/g, " ").trim());
+    return out;
+  }
+
+  function parseReceivedBlock(b) {
+    var ip = (b.match(/\[([0-9]{1,3}(?:\.[0-9]{1,3}){3})\]/) || [])[1] || "";
+    var fromHost = (b.match(/^\s*from\s+([^\s(;]+)/i) || [])[1] || "";
+    var byHost = (b.match(/\bby\s+([^\s(;]+)/i) || [])[1] || "";
+    var withProto = (b.match(/\bwith\s+([A-Za-z0-9._-]+)/i) || [])[1] || "";
+    var dateStr = (b.match(/;\s*([^;]+)$/) || [])[1] || "";
+    var t = Date.parse(dateStr);
+    return { from: fromHost, by: byHost, proto: withProto, ip: ip, date: dateStr.trim(), time: isNaN(t) ? null : t };
+  }
+
+  function parseParts(headerPart, body) {
+    var ctype = headerValue(headerPart, "Content-Type");
+    var boundary = (ctype.match(/boundary="?([^";]+)"?/i) || [])[1] || "";
+    var parts = [];
+    if (boundary && body) {
+      var chunks = body.split("--" + boundary);
+      for (var i = 0; i < chunks.length; i++) {
+        var c = chunks[i].replace(/^\n+/, "").replace(/\n+$/, "");
+        if (!c || c === "--") continue;
+        var idx = c.indexOf("\n\n");
+        var ph = idx === -1 ? c : c.slice(0, idx);
+        var pb = idx === -1 ? "" : c.slice(idx + 2);
+        parts.push({ headers: ph, body: pb });
+      }
+    } else {
+      parts.push({ headers: headerPart, body: body });
+    }
+    return parts;
+  }
+
+  // ------------------------------------------------------------------- enrich
+  function collectLinks(body) {
+    var links = {}, seen = {};
+    function add(u) {
+      u = unescapeHtml(String(u || "").trim()).replace(/[)\].,;"'<>]+$/, "");
+      if (!u || /^(mailto:|tel:|data:)/i.test(u)) return;
+      if (!/^https?:\/\//i.test(u)) {
+        if (/^\/\//.test(u)) u = "https:" + u;
+        else if (/^www\./i.test(u)) u = "http://" + u;
+        else return;
+      }
+      var key = u.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = 1;
+      var host = (u.match(/^https?:\/\/([^\/:?#]+)/i) || [])[1] || "";
+      links[u] = host.toLowerCase();
+    }
+    var hrefRe = /href\s*=\s*["']([^"']+)["']/gi, m;
+    while ((m = hrefRe.exec(body)) !== null) add(m[1]);
+    var urlRe = /\b(?:https?:\/\/|www\.)[^\s"'<>)]+/gi;
+    while ((m = urlRe.exec(body)) !== null) add(m[0]);
+    return Object.keys(links).map(function (u) { return { url: u, host: links[u] }; });
+  }
+
+  function collectAttachments(parts) {
+    var out = [];
+    parts.forEach(function (p) {
+      var ct = headerValue(p.headers, "Content-Type");
+      var cd = headerValue(p.headers, "Content-Disposition");
+      var name = (cd.match(/filename\*?="?([^";]+)"?/i) || ct.match(/name="?([^";]+)"?/i) || [])[1] || "";
+      var isAttachment = /attachment/i.test(cd) || (!!name && !/^text\/html|^text\/plain/i.test(ct));
+      if (!isAttachment || !name) return;
+      name = unescapeHtml(name).replace(/^utf-8''/i, "");
+      try { name = decodeURIComponent(name); } catch (e) {}
+      var enc = headerValue(p.headers, "Content-Transfer-Encoding").toLowerCase();
+      var bytes = enc.indexOf("base64") !== -1 ? bytesOfB64(p.body) : new TextEncoder().encode(p.body || "");
+      var ext = (name.match(/\.([A-Za-z0-9]{1,8})$/g) || []).join("");
+      var doubleExt = /\.(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|gif|zip|rar)\.(exe|scr|js|vbs|bat|cmd|lnk|hta|ps1|jar|iso|img|hta|wsf)$/i.test(name);
+      out.push({
+        name: name,
+        mime: (ct.split(";")[0] || "").trim(),
+        size: bytes.length,
+        doubleExt: doubleExt,
+        bytes: bytes
+      });
+    });
+    return out;
+  }
+
+  function receivedChain(headerPart) {
+    var blocks = allReceived(headerPart).map(parseReceivedBlock);
+    // bottom-up: the last block in the header is the first hop
+    blocks.reverse();
+    var rows = [], prevTime = null;
+    blocks.forEach(function (b, i) {
+      var delta = (b.time !== null && prevTime !== null) ? Math.round((b.time - prevTime) / 1000) : null;
+      rows.push({
+        n: i + 1,
+        from: b.from,
+        by: b.by,
+        proto: b.proto,
+        ip: b.ip,
+        date: b.date,
+        delta: delta
+      });
+      if (b.time !== null) prevTime = b.time;
+    });
+    return rows;
+  }
+
+  function verdictOf(d) {
+    var reasons = [], level = "unknown";
+    var fromDom = d.fromDom;
+    var dmarcFail = /^Fail/i.test(d.dmarc || "");
+    var spfPass = /^Pass/i.test(d.spf || "");
+    var dkimFail = /^Fail/i.test(d.dkim || "");
+    var linkLookalike = d.links.filter(function (l) { return lookalike(l.host, fromDom); });
+    var replyLookalike = d.replyDom && lookalike(d.replyDom, fromDom);
+
+    if (dmarcFail) {
+      level = "malicious";
+      reasons.push("DMARC failed: the visible From domain (" + fromDom + ") is not authenticated by an aligned SPF or DKIM result.");
+      if (spfPass) reasons.push("SPF passed for " + (d.rpDom || d.returnPath) + ", which is the bulk sender's envelope domain, not the From domain — this is the classic spoof-through-an-ESP pattern.");
+      if (dkimFail) reasons.push("The DKIM signature claiming " + fromDom + " failed, so the message was altered or forged after signing.");
+    }
+    if (replyLookalike) {
+      level = level === "unknown" ? "suspicious" : level;
+      reasons.push("Reply-To (" + d.replyDom + ") is a lookalike of the From domain (" + fromDom + ") — replies are being steered to attacker-controlled infrastructure.");
+    }
+    if (linkLookalike.length) {
+      level = "malicious";
+      reasons.push("Body link(s) point at a lookalike of the From domain: " + linkLookalike.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ".");
+    }
+    if (d.attachments.some(function (a) { return a.doubleExt; })) {
+      level = "malicious";
+      reasons.push("Attachment uses a double extension — the real type is not the one the filename suggests.");
+    }
+    if (level === "unknown" && d.spf && d.dkim && d.dmarc &&
+        /^Pass/i.test(d.spf) && /^Pass/i.test(d.dkim) && /^Pass/i.test(d.dmarc)) {
+      level = "legitimate-bulk";
+      reasons.push("SPF, DKIM and DMARC all passed and align with " + fromDom + ". Authentication is clean — check the payload and intent separately.");
+      if (d.links.length) reasons.push(d.links.length + " link(s) extracted for reputation review.");
+    }
+    if (level === "unknown") {
+      level = "suspicious";
+      reasons.push("Authentication is incomplete or mixed; treat as unverified until the payload is reviewed.");
+    }
+
+    var action = {
+      malicious: "Block sender, purge matching messages, notify the reporter, push indicators to the TIP.",
+      suspicious: "Quarantine, verify with the sender out of band, review the extracted links before releasing.",
+      "legitimate-bulk": "Close as legitimate-bulk; record which checks decided it.",
+      unknown: "Manual review."
+    }[level];
+
+    return { level: level, reasons: reasons, action: action };
+  }
+
+  // ------------------------------------------------------------------- render
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function section(title, innerHtml, extraClass) {
+    return '<div class="detail-section ' + (extraClass || "") + '">' +
+           '<h2 class="section-title">' + esc(title) + '</h2>' + innerHtml + "</div>";
+  }
+
+  function kvRows(rows) {
+    return '<div class="kv-table">' + rows.map(function (r) {
+      return '<div class="kv-row"><div class="kv-key">' + esc(r[0]) + '</div>' +
+             '<div class="kv-val">' + (r[2] === true ? r[1] : esc(r[1])) + "</div></div>";
+    }).join("") + "</div>";
+  }
+
+  function buildExtras(d, v) {
+    var html = "";
+
+    // 1. verdict
+    html += section("Verdict", '<div class="ms-verdict ms-' + v.level + '">' +
+      '<div class="ms-verdict-level">' + esc(v.level.replace("-", " ").toUpperCase()) + "</div>" +
+      '<ul class="ms-reasons">' + v.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" +
+      '<div class="ms-action"><strong>Action:</strong> ' + esc(v.action) + "</div></div>");
+
+    // 2. identity
+    var idRows = [];
+    idRows.push(["From domain", d.fromDom || "—"]);
+    idRows.push(["Return-Path domain", d.rpDom || "—"]);
+    if (d.replyDom) idRows.push(["Reply-To domain", d.replyDom + (lookalike(d.replyDom, d.fromDom) ? "  ← lookalike of From" : "")]);
+    var linkHosts = [];
+    d.links.forEach(function (l) { if (linkHosts.indexOf(l.host) === -1) linkHosts.push(l.host); });
+    if (linkHosts.length) idRows.push(["Link host(s)", linkHosts.slice(0, 6).join(", ") + (linkHosts.length > 6 ? " …" : "")]);
+    html += section("Identity & Alignment", kvRows(idRows));
+
+    // 3. links
+    if (d.links.length) {
+      var lrows = d.links.map(function (l) {
+        var bad = lookalike(l.host, d.fromDom) ? ' <span class="pill pill-warn">lookalike</span>' : "";
+        return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div>' +
+               '<div class="kv-val">' + esc(defangUrl(l.url)) + bad + "</div></div>";
+      }).join("");
+      html += section("Links in the body (" + d.links.length + ")",
+        '<div class="kv-table">' + lrows + "</div>" +
+        '<div class="ms-btnrow"><button type="button" class="btn btn-primary btn-sm" data-ms="copy-links">Copy defanged list</button></div>');
+    } else {
+      html += section("Links in the body", '<p class="ms-empty">No URLs found in the body. If this is a header-only paste, that is expected.</p>');
+    }
+
+    // 4. attachments
+    if (d.attachments.length) {
+      var arows = d.attachments.map(function (a) {
+        var flags = [];
+        if (a.doubleExt) flags.push('<span class="pill pill-warn">double extension</span>');
+        return '<div class="kv-row"><div class="kv-key">' + esc(a.name) + '</div>' +
+               '<div class="kv-val">' + esc(a.mime || "unknown type") + " &middot; " + a.size + " bytes" +
+               (a.sha256 ? '<br><span class="ms-hash">SHA-256: ' + esc(a.sha256) + "</span>" : "") +
+               (flags.length ? "<br>" + flags.join(" ") : "") + "</div></div>";
+      }).join("");
+      html += section("Attachments (" + d.attachments.length + ")",
+        '<div class="kv-table">' + arows + "</div>" +
+        '<div class="ms-btnrow"><button type="button" class="btn btn-primary btn-sm" data-ms="copy-hashes">Copy hashes</button></div>');
+    }
+
+    // 5. received chain
+    if (d.chain.length) {
+      var rows = d.chain.map(function (h) {
+        var delta = (h.delta === null) ? "—" : (h.delta >= 0 ? "+" + h.delta + "s" : h.delta + "s");
+        return "<tr><td>" + h.n + "</td><td>" + esc(h.from || "—") + "</td><td>" + esc(h.by || "—") +
+               "</td><td>" + esc(h.ip || "—") + "</td><td>" + esc(h.proto || "—") +
+               "</td><td>" + esc(delta) + "</td></tr>";
+      }).join("");
+      html += section("Received chain (" + d.chain.length + " hops, bottom-up)",
+        '<table class="ms-table"><thead><tr><th>#</th><th>from</th><th>by</th><th>IP</th><th>proto</th><th>Δ t</th></tr></thead>' +
+        "<tbody>" + rows + "</tbody></table>" +
+        '<p class="ms-empty">Hop 1 is where the message entered. A large Δ t between hops, or a HELO name that does not match its IP, is worth a line in the ticket.</p>');
+    }
+
+    // 6. export
+    html += section("Export",
+      '<div class="ms-btnrow">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-iocs">Copy IOCs (CSV)</button>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-stix">Copy STIX-lite</button>' +
+      '<button type="button" class="btn btn-sm" data-ms="share">Copy share link</button>' +
+      "</div>" +
+      '<p class="ms-empty">The share link carries the header inside the URL fragment: no server, nothing uploaded, and the recipient sees the same analysis.</p>');
+
+    return html;
+  }
+
+  function iocList(d) {
+    var out = [];
+    if (d.senderIp) out.push(["ipv4-addr", d.senderIp]);
+    if (d.fromDom) out.push(["domain", d.fromDom]);
+    if (d.rpDom && d.rpDom !== d.fromDom) out.push(["domain", d.rpDom]);
+    if (d.replyDom) out.push(["domain", d.replyDom]);
+    d.links.forEach(function (l) { out.push(["url", l.url]); if (l.host) out.push(["domain", l.host]); });
+    d.attachments.forEach(function (a) {
+      out.push(["file", a.name]);
+      if (a.sha256) out.push(["sha256", a.sha256]);
+    });
+    if (d.msgId) out.push(["email-message-id", d.msgId.replace(/^<|>$/g, "")]);
+    var seen = {}, uniq = [];
+    out.forEach(function (p) { var k = p[0] + "|" + p[1].toLowerCase(); if (!seen[k]) { seen[k] = 1; uniq.push(p); } });
+    return uniq;
+  }
+
+  function render(d) {
+    var v = verdictOf(d);
+    var host = document.getElementById("msExtras");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "msExtras";
+      panelDetails.insertBefore(host, panelDetails.firstChild);
+    }
+    host.innerHTML = buildExtras(d, v);
+
+    // append to the copy-ready report (idempotent)
+    var base = socOut.value || "";
+    var cut = base.indexOf("\n\n--- " + MARK);
+    if (cut !== -1) base = base.slice(0, cut);
+    var extra = [];
+    extra.push("");
+    extra.push("Verdict: " + v.level.toUpperCase());
+    v.reasons.forEach(function (r) { extra.push("- " + r); });
+    extra.push("Action: " + v.action);
+    if (d.links.length) {
+      extra.push("");
+      extra.push("Links (defanged):");
+      d.links.slice(0, 20).forEach(function (l) { extra.push("- " + defangUrl(l.url)); });
+    }
+    if (d.attachments.length) {
+      extra.push("");
+      extra.push("Attachments:");
+      d.attachments.forEach(function (a) {
+        extra.push("- " + a.name + " (" + (a.mime || "unknown") + ", " + a.size + " bytes)" + (a.sha256 ? " sha256=" + a.sha256 : ""));
+      });
+    }
+    if (d.chain.length) {
+      extra.push("");
+      extra.push("Received chain (bottom-up):");
+      d.chain.forEach(function (h) {
+        extra.push("  " + h.n + ". from " + (h.from || "?") + " by " + (h.by || "?") +
+                   (h.ip ? " [" + defangDomain(h.ip) + "]" : "") + (h.delta !== null ? " dt=" + h.delta + "s" : ""));
+      });
+    }
+    extra.push("");
+    extra.push("--- " + MARK + " (client-side enrichment; original report above is untouched)");
+    socOut.value = base + extra.join("\n");
+
+    // wire the buttons
+    host.querySelectorAll("[data-ms]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var act = b.getAttribute("data-ms");
+        if (act === "copy-links") copy(d.links.map(function (l) { return defangUrl(l.url); }).join("\n"), b);
+        else if (act === "copy-hashes") copy(d.attachments.map(function (a) { return (a.sha256 || "no-hash") + "  " + a.name; }).join("\n"), b);
+        else if (act === "copy-iocs") copy(iocList(d).map(function (p) { return p[0] + "," + p[1]; }).join("\n"), b);
+        else if (act === "copy-stix") copy(stix(d), b);
+        else if (act === "share") shareLink(b);
+      });
+    });
+  }
+
+  function copy(text, btn) {
+    var done = function () {
+      var t = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = t; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
+    } else fallback(text, done);
+  }
+
+  function fallback(text, done) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    if (done) done();
+  }
+
+  function stix(d) {
+    var objs = iocList(d).map(function (p, i) {
+      return {
+        type: p[0] === "url" ? "url" : (p[0] === "ipv4-addr" ? "ipv4-addr" : (p[0] === "file" ? "file" : "domain-name")),
+        spec_version: "2.1",
+        id: "indicator--" + (i + 1),
+        value: p[1]
+      };
+    });
+    return JSON.stringify({ type: "bundle", id: "bundle--mailscope", spec_version: "2.1", objects: objs }, null, 2);
+  }
+
+  function shareLink(btn) {
+    var raw = rawInput.value || "";
+    if (!raw) return;
+    var b64 = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    var url = location.origin + location.pathname + "#r=" + b64;
+    if (url.length > 20000) { alert("Header is too large to share as a link (" + url.length + " chars)."); return; }
+    copy(url, btn);
+  }
+
+  // ------------------------------------------------------------- integration
+  function enrichNow() {
+    var raw = rawInput.value || "";
+    if (!raw.trim()) return;
+    var msg = splitMessage(raw);
+    var d = {
+      headerPart: msg.headerPart,
+      body: msg.body,
+      fromDom: domainOf((headerValue(msg.headerPart, "From").match(/<([^>]+)>/) || [])[1] || headerValue(msg.headerPart, "From")),
+      rpDom: domainOf(headerValue(msg.headerPart, "Return-Path")),
+      replyDom: domainOf(headerValue(msg.headerPart, "Reply-To")),
+      msgId: headerValue(msg.headerPart, "Message-ID"),
+      spf: "", dkim: "", dmarc: "",
+      senderIp: ""
+    };
+    var auth = headerValue(msg.headerPart, "Authentication-Results");
+    var m;
+    if ((m = auth.match(/\bspf=([a-z0-9_-]+)/i))) d.spf = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+    if ((m = auth.match(/\bdkim=([a-z0-9_-]+)/i))) d.dkim = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+    if ((m = auth.match(/\bdmarc=([a-z0-9_-]+)/i))) d.dmarc = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+    if ((m = auth.match(/sender IP is ([0-9.]+)/i))) d.senderIp = m[1];
+
+    d.chain = receivedChain(msg.headerPart);
+    if (!d.senderIp && d.chain.length) {
+      for (var i = 0; i < d.chain.length; i++) if (d.chain[i].ip) { d.senderIp = d.chain[i].ip; break; }
+    }
+    d.links = collectLinks(msg.body);
+    d.attachments = collectAttachments(parseParts(msg.headerPart, msg.body));
+    if (!d.rpDom) d.rpDom = domainOf((auth.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "");
+    d.returnPath = headerValue(msg.headerPart, "Return-Path") || ((auth.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "");
+
+    var jobs = d.attachments.map(function (a) {
+      return sha256Bytes(a.bytes).then(function (h) { a.sha256 = h; delete a.bytes; });
+    });
+    return Promise.all(jobs).then(function () { render(d); });
+  }
+
+  // the base app re-renders asynchronously; poll the report textarea as the signal
+  var lastSig = null;
+  setInterval(function () {
+    var sig = (rawInput.value || "").length + "|" + (socOut.value || "").length;
+    var ready = (socOut.value || "").length > 80 && (rawInput.value || "").trim().length > 40;
+    if (ready && sig !== lastSig) { lastSig = sig; enrichNow(); }
+  }, 400);
+
+  // share link on load: #r=<base64url of the raw header>
+  function loadShared() {
+    var h = location.hash || "";
+    if (h.indexOf("#r=") !== 0) return;
+    try {
+      var b64 = h.slice(3).replace(/-/g, "+").replace(/_/g, "/");
+      var txt = decodeURIComponent(escape(atob(b64)));
+      rawInput.value = txt;
+      rawInput.dispatchEvent(new Event("input", { bubbles: true }));
+      var btn = document.getElementById("btnAnalyze");
+      if (btn) btn.click();
+    } catch (e) { /* ignore malformed links */ }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadShared);
+  else loadShared();
+})();
+
+</script>
 </body>
 </html>

@@ -25,6 +25,19 @@ No external scripts, no fonts, no analytics, no images from third parties. If so
 
 ## What it extracts
 
+**Triage output (what the queue actually needs)**
+
+| Output | Detail |
+|---|---|
+| **Verdict** | Malicious / Suspicious / Legitimate-bulk, with the reasoning spelled out and a recommended action |
+| **Links** | Every URL in the body, entity-decoded, deduped, **defanged**, flagged when the host is a lookalike of the From domain |
+| **Attachments** | Filename, declared type, decoded size, **SHA-256** of the bytes, double-extension flag — decoded in-memory, never rendered |
+| **Received chain** | Hop table (bottom-up) with HELO, IP, protocol and time deltas between hops |
+| **Identity** | From vs Return-Path vs Reply-To vs link hosts, with lookalike detection |
+| **Export** | Copy IOCs as CSV, STIX-lite, or a **shareable report link** that carries the header in the URL fragment — no server involved |
+
+**Raw fields**
+
 | Area | What you get |
 |---|---|
 | Routing | `Received` chain walked bottom-up, ingress IP, HELO/PTR names, hop timestamps |

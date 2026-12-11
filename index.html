@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Primary SEO Meta Tags -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Crect x='7' y='9' width='10' height='7' rx='1'/%3E%3Cpath d='m7 10 5 3.5L17 10'/%3E%3C/svg%3E">
-  <title>MailScope — Free, Offline-First Email Header Analyzer & Phishing Triage</title>
+  <title>MailScope — Free Email Header Analyzer (100% Client-Side)</title>
   <meta name="description" content="Analyze raw email headers, SPF/DKIM/DMARC authentication, Base64 payloads, and sanitized IOCs 100% client-side. Zero data leaves your browser.">
   <meta name="keywords" content="email header analyzer, phishing triage, SPF DKIM DMARC checker, offline email parser, SOC analyst tool, MailScope">
   <link rel="canonical" href="https://mailscope.org/">
@@ -16,10 +16,40 @@
   <meta property="og:title" content="MailScope — 100% Client-Side Email Header Analyzer">
   <meta property="og:description" content="Parse raw email headers, inspect SPF/DKIM/DMARC results, and extract defanged IOCs locally in your browser. Zero server uploads.">
 
+  <meta property="og:site_name" content="MailScope">
+  <meta property="og:image" content="https://mailscope.org/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MailScope — email header analysis that never leaves your browser">
+
   <!-- Twitter / X Card -->
-  <meta name="twitter:card" content="summary">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MailScope — Offline-First Email Header Analyzer">
   <meta name="twitter:description" content="Fast, zero-leak email header analysis and phishing triage running 100% client-side.">
+  <meta name="twitter:image" content="https://mailscope.org/assets/og-image.png">
+
+  <meta name="robots" content="index, follow, max-image-preview:large">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MailScope",
+    "url": "https://mailscope.org/",
+    "applicationCategory": "SecurityApplication",
+    "operatingSystem": "Any (web browser)",
+    "description": "Client-side email header analyzer for phishing triage: parses Received chains, Authentication-Results, SPF/DKIM/DMARC verdicts, RFC 2047 encoded subjects, base64 parts and defanged IOCs without uploading the message.",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "featureList": [
+      "Offline-first parsing in the browser",
+      "SPF, DKIM and DMARC verdict extraction",
+      "RFC 2047 encoded-subject decoding",
+      "IOC extraction with defanging",
+      "Copy-ready SOC ticket report"
+    ]
+  }
+  </script>
 
 <style>
   /* ==========================================================================
@@ -1078,6 +1108,10 @@
   <div class="footer-inner">
     <span>All parsing executes locally in your browser via strict client-side JavaScript. Zero telemetry, zero server storage.</span>
     <div class="footer-links">
+      <a class="footer-link" href="/how-to-read-email-headers/">Read headers</a>
+      <a class="footer-link" href="/email-header-fields-explained/">Field reference</a>
+      <a class="footer-link" href="/spf-dkim-dmarc-check/">SPF / DKIM / DMARC</a>
+      <a class="footer-link" href="/phishing-triage-template/">Triage template</a>
       <button type="button" class="footer-link" id="btnFooterPrivacy">Privacy</button>
       <button type="button" class="footer-link" id="btnFooterPro">Future Pro Services</button>
     </div>

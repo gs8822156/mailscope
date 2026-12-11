@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Phishing Triage Template: the Fields a Ticket Actually Needs</title>
+<meta name="description" content="A copy-paste SOC ticket template for phishing reports, with the field set that survives audit, a verdict rubric and a filled-in example." />
+<link rel="canonical" href="https://mailscope.org/phishing-triage-template/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/phishing-triage-template/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="Phishing Triage Template: the Fields a Ticket Actually Needs" />
+<meta property="og:description" content="A copy-paste SOC ticket template for phishing reports, with the field set that survives audit, a verdict rubric and a filled-in example." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Phishing Triage Template: the Fields a Ticket Actually Needs" />
+<meta name="twitter:description" content="A copy-paste SOC ticket template for phishing reports, with the field set that survives audit, a verdict rubric and a filled-in example." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Phishing Triage Template: the Fields a Ticket Actually Needs", "description": "A copy-paste SOC ticket template for phishing reports, with the field set that survives audit, a verdict rubric and a filled-in example.", "url": "https://mailscope.org/phishing-triage-template/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">SOC workflow</div>
+  <h1>Phishing triage template: the fields a ticket actually needs</h1>
+
+<p class="lead">The verdict is the easy part. The ticket is what your team, your client and next week's analyst actually consume — so it should carry the evidence, not just a colour.</p>
+
+<h2>A field set that survives audit</h2>
+<table>
+<tr><th>Field</th><th>Why it's in the ticket</th></tr>
+<tr><td>Reported by / date / message ID</td><td>Links the ticket to the original report and to the sample in your mailbox, months later.</td></tr>
+<tr><td>Sender display name &amp; address</td><td>Exact <code>From</code> as rendered, plus the real address — the pair is the lure.</td></tr>
+<tr><td>Return-Path / Reply-To</td><td>Where it actually came from and where the attacker wanted replies to go.</td></tr>
+<tr><td>Ingress IP + reverse DNS</td><td>Bottom <code>Received</code> hop. The most reusable network indicator.</td></tr>
+<tr><td>Authentication verdicts</td><td><code>spf</code>/<code>dkim</code>/<code>dmarc</code> for the aligned From domain, quoted verbatim.</td></tr>
+<tr><td>Subject (decoded)</td><td>Decoded from RFC 2047 — never paste base64 into a ticket.</td></tr>
+<tr><td>URLs (defanged)</td><td>Every link, <code>hxxps://</code> and <code>[.]</code>, so nobody clicks it from the ticket.</td></tr>
+<tr><td>Attachment names + SHA-256</td><td>Hash is the indicator; the filename is the lure.</td></tr>
+<tr><td>Verdict + confidence</td><td>Malicious / Suspicious / Legitimate-bulk, with the deciding field named.</td></tr>
+<tr><td>Actions taken</td><td>Blocked sender, purged messages N, notified user, IOC pushed to TIP.</td></tr>
+</table>
+
+<h2>Copy-paste template</h2>
+<pre><code>PHISHING TRIAGE — MS-2026-1123-004
+
+Reported by:      user@example.com
+Received:         2026-11-23 09:14 UTC
+Subject (decoded): Invoice #4412 attached
+From:             "Accounts Payable" &lt;accounts@brand-example.com&gt;
+Return-Path:      &lt;bounce@esp-example.net&gt;
+Reply-To:         billing@brand-example-invoices.net
+Message-ID:       &lt;010001a1ffb8-3652cac1-000000@email.esp-example.net&gt;
+
+ROUTING
+  Ingress IP:     203.0.113.9  (submit.esp-example.net)
+  Final hop:      mx2.example.com 2026-11-23 09:14:02 UTC
+
+AUTHENTICATION
+  SPF:    pass  (smtp.mailfrom=esp-example.net)
+  DKIM:   fail  (body hash mismatch, header.d=brand-example.com)
+  DMARC:  fail  (header.from=brand-example.com, p=REJECT)
+
+INDICATORS (defanged)
+  hxxps://login[.]brand-example-invoices[.]net/verify?id=98421
+  Attachment: Invoice_4412.pdf
+  SHA-256: 9f2c...b71e
+
+VERDICT
+  Malicious — DMARC failed alignment for the impersonated domain while
+  a DKIM signature claiming that domain failed its body hash, and
+  Reply-To points at a lookalike registered domain.
+
+ACTIONS
+  Sender blocked at gateway; 3 matching messages purged; IOC pushed to TIP;
+  reporter acknowledged; user awareness note sent.
+</code></pre>
+
+<h2>Verdict rubric that holds up in review</h2>
+<table>
+<tr><th>Verdict</th><th>Evidence combination</th><th>Typical action</th></tr>
+<tr><td><strong>Malicious</strong></td><td>DMARC fail on an impersonated brand, or credentials harvested, or attachment hash known-bad.</td><td>Block, purge, notify, IOC to TIP.</td></tr>
+<tr><td><strong>Suspicious</strong></td><td>Alignment passes for a lookalike/young domain, or SPF/DKIM pass but content is off, or an unusual payment request.</td><td>Quarantine, verify with sender out-of-band, monitor.</td></tr>
+<tr><td><strong>Legitimate-bulk</strong></td><td>Vendor platform in the Received chain, list headers present, alignment explained by ESP envelope rewriting.</td><td>Close with the reasoning recorded; no block.</td></tr>
+</table>
+<p>Write the "why" as one sentence that names the deciding field. "DMARC failed alignment while DKIM claiming the brand failed its body hash" is auditable. "Looks phishy" is not — and it is what turns a ticket into an argument three weeks later.</p>
+
+<h2>Two habits that save hours</h2>
+<ul>
+<li><strong>Store the defanged original.</strong> Keep a copy of the raw header in the ticket (or a sample store) — the body will be deleted, the header is what future correlation needs.</li>
+<li><strong>Redact, don't omit.</strong> Replace personal data with <code>[redacted]</code> rather than deleting the field, so the structure stays auditable and the template stays consistent.</li>
+</ul>
+<p>This is the report MailScope generates for you: paste the header, and the metadata, routing, verdicts and defanged IOCs come out in a block you can drop into ServiceNow or Jira and edit. <a href="/">Try it on the next report in your queue</a>.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/how-to-read-email-headers/">How to read headers</a></li><li><a href="/email-header-fields-explained/">Field reference</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/analyze-eml-without-uploading/">Analyze .eml safely</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

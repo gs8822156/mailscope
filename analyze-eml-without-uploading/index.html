@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>How to Analyse a .eml File Without Uploading It Anywhere</title>
+<meta name="description" content="What is inside a .eml, why uploading client email to a web tool is a data-processing problem, and a safe local workflow for headers, hashes and defanged IOCs." />
+<link rel="canonical" href="https://mailscope.org/analyze-eml-without-uploading/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/analyze-eml-without-uploading/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="How to Analyse a .eml File Without Uploading It Anywhere" />
+<meta property="og:description" content="What is inside a .eml, why uploading client email to a web tool is a data-processing problem, and a safe local workflow for headers, hashes and defanged IOCs." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="How to Analyse a .eml File Without Uploading It Anywhere" />
+<meta name="twitter:description" content="What is inside a .eml, why uploading client email to a web tool is a data-processing problem, and a safe local workflow for headers, hashes and defanged IOCs." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to Analyse a .eml File Without Uploading It Anywhere", "description": "What is inside a .eml, why uploading client email to a web tool is a data-processing problem, and a safe local workflow for headers, hashes and defanged IOCs.", "url": "https://mailscope.org/analyze-eml-without-uploading/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Handling samples</div>
+  <h1>Analyse a .eml without uploading it anywhere</h1>
+
+<p class="lead">A .eml file is a complete email: headers, body, and every attachment, verbatim. That completeness is exactly why you should not upload one to a random web tool — and exactly why it is the right artefact to analyse locally.</p>
+
+<h2>What is inside a .eml</h2>
+<pre><code>Return-Path: &lt;bounce@esp-example.net&gt;
+Received: from submit.esp-example.net (203.0.113.9) by mx.example.com ...
+From: "Accounts" &lt;accounts@brand-example.com&gt;
+Subject: =?UTF-8?B?SW52b2ljZSAjNDQxMiBhdHRhY2hlZA==?=
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/html; charset=utf-8
+... body ...
+--b1
+Content-Type: application/pdf; name="Invoice_4412.pdf"
+Content-Transfer-Encoding: base64
+JVBERi0xLjQK...
+--b1--</code></pre>
+<p>Two parts, two very different risk profiles. The header block is inert data you can read safely. The parts below it are the payload: HTML that renders a fake login page, base64 that decodes to a document, or an attachment with a double extension.</p>
+
+<h2>Why uploading one is a real problem</h2>
+<ul>
+<li><strong>It is client data.</strong> In an MSSP, bank, hospital or government context, a reported email contains personal data (names, addresses, account numbers) and often business content. Sending it to a third-party tool makes that vendor a data processor, usually without a DPA.</li>
+<li><strong>Retention you can't see.</strong> Most "free .eml analyser" sites keep submissions for training or debugging. You cannot audit that from the outside.</li>
+<li><strong>It may be evidence.</strong> If the incident goes to legal, HR or a regulator, chain of custody matters. A file that has been uploaded to fourteen web services is harder to defend.</li>
+<li><strong>The tool sees more than you intended.</strong> Pasting a header is one thing; uploading the .eml attaches every attachment the user received.</li>
+</ul>
+<div class="callout"><strong>The test that settles it:</strong> open the tool with devtools &rarr; Network open, then analyse. A POST containing your message means the content left your machine. Client-side tools do their parsing in JavaScript and make no request at all.</div>
+
+<h2>Analysing a .eml without executing anything</h2>
+<ol>
+<li><strong>Never double-click it.</strong> Open it in a plain text editor (Notepad, VS Code, <code>less</code>) or a mail client configured not to render HTML.</li>
+<li><strong>Split header from body</strong> at the first blank line. Everything above is safe to copy into a ticket.</li>
+<li><strong>Decode the boring-looking bits:</strong> RFC 2047 subjects (<code>=?UTF-8?B?...?=</code>) and base64 parts. Do it locally — a decoder in the browser is fine, an online "decode my attachment" site is not.</li>
+<li><strong>Hash, don't open.</strong> <code>sha256sum Invoice_4412.pdf</code> gives you an indicator you can paste into VirusTotal or your TIP without ever rendering the file.</li>
+<li><strong>Defang every link</strong> before it goes into the ticket: <code>hxxps://login[.]example[.]com/verify</code>.</li>
+<li><strong>Strip before you share</strong> — if you must hand the sample to a vendor, extract the headers and remove attachments that contain personal data.</li>
+</ol>
+
+<h2>Offline-capable options</h2>
+<table>
+<tr><th>Approach</th><th>Good for</th><th>Caveat</th></tr>
+<tr><td>Client-side browser analyser</td><td>Headers, auth verdicts, IOC extraction, ticket-ready output</td><td>Verify it makes no network calls</td></tr>
+<tr><td>Mail client raw view</td><td>Fast look at one message as received</td><td>May not preserve original encoding</td></tr>
+<tr><td>Text editor + <code>sha256sum</code></td><td>Headless/air-gapped triage, attachments</td><td>Manual decoding work</td></tr>
+<tr><td>Python <code>email</code> module</td><td>Bulk sample processing, extraction to CSV</td><td>Needs a script and a sandbox</td></tr>
+</table>
+<p>MailScope sits in the first row by design: it parses the pasted header in the browser, produces the decoded subject, the authentication verdicts, the defanged IOCs and a copy-ready SOC report — and sends nothing. If you are unsure, keep devtools open the first time you use any tool in this category, including this one.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/how-to-read-email-headers/">How to read headers</a></li><li><a href="/email-header-fields-explained/">Field reference</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/analyze-eml-without-uploading/">Analyze .eml safely</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

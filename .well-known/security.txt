@@ -1,0 +1,5 @@
+Contact: https://github.com/gs8822156/mailscope/issues
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: en
+Canonical: https://mailscope.org/.well-known/security.txt
+Policy: https://mailscope.org/.well-known/security.txt

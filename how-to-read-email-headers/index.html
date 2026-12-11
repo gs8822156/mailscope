@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>How to Read Email Headers (Gmail, Outlook, Apple Mail, .eml)</title>
+<meta name="description" content="Where to find raw email headers in every major client, why they are read bottom-up, and how to interpret Received and Authentication-Results with worked examples." />
+<link rel="canonical" href="https://mailscope.org/how-to-read-email-headers/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/how-to-read-email-headers/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="How to Read Email Headers (Gmail, Outlook, Apple Mail, .eml)" />
+<meta property="og:description" content="Where to find raw email headers in every major client, why they are read bottom-up, and how to interpret Received and Authentication-Results with worked examples." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="How to Read Email Headers (Gmail, Outlook, Apple Mail, .eml)" />
+<meta name="twitter:description" content="Where to find raw email headers in every major client, why they are read bottom-up, and how to interpret Received and Authentication-Results with worked examples." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to Read Email Headers (Gmail, Outlook, Apple Mail, .eml)", "description": "Where to find raw email headers in every major client, why they are read bottom-up, and how to interpret Received and Authentication-Results with worked examples.", "url": "https://mailscope.org/how-to-read-email-headers/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Header basics</div>
+  <h1>How to read email headers, client by client</h1>
+
+<p class="lead">Every mail client hides the raw headers behind a menu item, and each one puts it somewhere different. Here is where to find it, and — more importantly — how to read what comes out.</p>
+
+<h2>Getting the raw header out of each client</h2>
+<table>
+<tr><th>Client</th><th>Path to the raw header</th></tr>
+<tr><td>Gmail (web)</td><td>Open the message &rarr; three-dot menu next to Reply &rarr; <strong>Show original</strong> &rarr; <strong>Copy to clipboard</strong>. Copy the plain-text block, not the HTTPS download link.</td></tr>
+<tr><td>Outlook (web)</td><td>Open the message &rarr; <strong>&hellip;</strong> menu &rarr; <strong>View</strong> &rarr; <strong>View message source</strong>.</td></tr>
+<tr><td>Outlook (desktop)</td><td>Open the message &rarr; <strong>File</strong> &rarr; <strong>Properties</strong> &rarr; the <em>Internet headers</em> box. Select-all and copy.</td></tr>
+<tr><td>Apple Mail</td><td><strong>View</strong> &rarr; <strong>Message</strong> &rarr; <strong>All Headers</strong>, or <strong>View &rarr; Message &rarr; Raw Source</strong> for the full MIME.</td></tr>
+<tr><td>Thunderbird</td><td><strong>View</strong> &rarr; <strong>Headers</strong> &rarr; <strong>All</strong>, or Ctrl+U for the raw source.</td></tr>
+<tr><td>Anything as .eml</td><td>Open the file in a text editor. Headers are the block before the first blank line; a plain text editor cannot execute anything, so this is safe — the attachments inside are not.</td></tr>
+</table>
+
+<div class="callout"><strong>Don't forward.</strong> A forwarded message carries the <em>forwarding</em> chain on top of the original. The original headers get pushed down and the top lines now describe your own mail server. Always export the raw source of the message as it was received.</div>
+
+<h2>Headers are read bottom-up</h2>
+<p>This is the part that trips people up. Every server that handles a message adds its own <code>Received:</code> line <em>at the top</em> of the existing header block. The topmost <code>Received</code> line is therefore the last hop before your mailbox, and the bottom one is where the message entered the chain.</p>
+<pre><code>Received: from mx2.example.com (mx2.example.com [192.0.2.10])
+        by inbox.example.com with ESMTPSA id f21;
+        Mon, 23 Nov 2026 09:14:02 +0000          &lt;-- hop 3 (final delivery)
+
+Received: from relay.esp-provider.net (relay.esp-provider.net [198.51.100.42])
+        by mx2.example.com with ESMTP id c07;
+        Mon, 23 Nov 2026 09:13:58 +0000          &lt;-- hop 2
+
+Received: from submit.esp-provider.net (submit.esp-provider.net [203.0.113.9])
+        by relay.esp-provider.net with ESMTP id b13;
+        Mon, 23 Nov 2026 09:13:51 +0000          &lt;-- hop 1 (origin)</code></pre>
+<p>Three things to take from that: the ingress IP is <code>203.0.113.9</code>, the sending stack is an ESP ("<code>esp-provider.net</code>"), and the timestamps should increase as you move up. A timestamp that goes backwards, a missing hop, or a <code>Received: from</code> name with no matching DNS record are all worth noting in the ticket.</p>
+
+<h2>Authentication-Results, in detail</h2>
+<pre><code>Authentication-Results: mx2.example.com;
+       spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=esp-provider.net;
+       dkim=pass header.d=brand-example.com header.s=selector1;
+       dmarc=pass (p=REJECT sp=REJECT) header.from=brand-example.com</code></pre>
+<ul>
+<li><code>spf</code> — the connecting IP is authorised for <code>smtp.mailfrom</code>. Note that this is the <em>envelope</em> domain, which recipients never see.</li>
+<li><code>dkim</code> — a cryptographic signature over chosen headers and the body verified against a DNS-published key. <code>header.d</code> is the signing domain, <code>header.s</code> the selector.</li>
+<li><code>dmarc</code> — the result that matters for phishing: does an authenticated identifier <em>align</em> with the visible <code>header.from</code>? Look for <code>p=</code> to see what the domain owner asked receivers to do on failure.</li>
+</ul>
+<p>If a provider reports only <code>spf</code> and <code>dkim</code> but no <code>dmarc</code>, you compute the verdict yourself: DMARC passes when either SPF or DKIM passes <em>and</em> aligns with the From domain (relaxed or strict alignment, depending on the record).</p>
+
+<h2>Worked example: a spoofed invoice</h2>
+<pre><code>From: "Accounts Payable" &lt;accounts@brand-example.com&gt;
+Reply-To: billing@brand-example-invoices.net
+Return-Path: &lt;bounce@esp-provider.net&gt;
+Received: from submit.esp-provider.net (203.0.113.9) ...
+Authentication-Results: mx2.example.com;
+       spf=pass smtp.mailfrom=esp-provider.net;
+       dkim=fail (body hash mismatch);
+       dmarc=fail header.from=brand-example.com</code></pre>
+<p>What that combination says: the mail was sent through a legitimate bulk sender (so SPF passes for the sender's own domain), the signature over the body was broken or forged, and DMARC failed alignment against <code>brand-example.com</code>. Add the <code>Reply-To</code> pointing at a lookalike domain and the message is a textbook invoice-fraud attempt that a "does SPF pass?" check alone would have missed.</p>
+
+<h2>Four mistakes worth unlearning</h2>
+<ul>
+<li><strong>Reading Received top-down.</strong> It puts the last hop first and makes attackers look like your own infrastructure.</li>
+<li><strong>Trusting <code>X-Originating-IP</code>.</strong> It's a client-supplied hint from some webmail providers — the attacker can put anything there. The bracketed IP in <code>Received</code> is what the receiving server observed.</li>
+<li><strong>Treating <code>Return-Path</code> as the sender.</strong> It's the envelope; the recipient sees <code>From</code>. Confusing them is how "it passed SPF, so it's fine" conclusions get written.</li>
+<li><strong>Trusting the display name.</strong> <code>From: "Microsoft Support"</code> is free text. Only the address after the last <code>@</code> has any authentication attached to it.</li>
+</ul>
+<p>Next: the <a href="/email-header-fields-explained/">field-by-field reference</a> if you want a lookup table while triaging, or the <a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC guide</a> if the verdict logic is the part you want to harden.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/how-to-read-email-headers/">How to read headers</a></li><li><a href="/email-header-fields-explained/">Field reference</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/analyze-eml-without-uploading/">Analyze .eml safely</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

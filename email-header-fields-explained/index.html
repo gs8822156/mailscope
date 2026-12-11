@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Email Header Fields Explained: a Triage Reference</title>
+<meta name="description" content="Field-by-field reference for email headers — From, Return-Path, Received, Authentication-Results, DKIM-Signature and the X- headers — with what each one proves." />
+<link rel="canonical" href="https://mailscope.org/email-header-fields-explained/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/email-header-fields-explained/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="Email Header Fields Explained: a Triage Reference" />
+<meta property="og:description" content="Field-by-field reference for email headers — From, Return-Path, Received, Authentication-Results, DKIM-Signature and the X- headers — with what each one proves." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Email Header Fields Explained: a Triage Reference" />
+<meta name="twitter:description" content="Field-by-field reference for email headers — From, Return-Path, Received, Authentication-Results, DKIM-Signature and the X- headers — with what each one proves." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Email Header Fields Explained: a Triage Reference", "description": "Field-by-field reference for email headers \u2014 From, Return-Path, Received, Authentication-Results, DKIM-Signature and the X- headers \u2014 with what each one proves.", "url": "https://mailscope.org/email-header-fields-explained/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Reference</div>
+  <h1>Email header fields explained, field by field</h1>
+
+<p class="lead">A lookup reference for the fields that actually appear in a real message — what each one asserts, who writes it, and how much you should trust it.</p>
+
+<h2>Identity: who the message says it is</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th><th>Trust</th></tr>
+<tr><td><code>From</code></td><td>The visible sender, display name plus address. This is the only identity a recipient sees, and the one DMARC aligns against.</td><td>Free text. Only the domain is ever authenticated.</td></tr>
+<tr><td><code>Sender</code></td><td>"On behalf of" address when it differs from <code>From</code>. Common in marketing platforms.</td><td>Set by sender</td></tr>
+<tr><td><code>Reply-To</code></td><td>Where replies go. A favourite hiding place for attacker-controlled mailboxes.</td><td>Set by sender</td></tr>
+<tr><td><code>Return-Path</code></td><td>The envelope sender (SMTP <code>MAIL FROM</code>), written by the receiving MTA. Target of SPF and of bounces.</td><td>Written by receiving MTA — reliable</td></tr>
+<tr><td><code>Message-ID</code></td><td>Unique id plus the domain that generated it. Structure often identifies the platform or kit.</td><td>Set by sender, but consistently so</td></tr>
+<tr><td><code>Date</code></td><td>Sender-declared timestamp. Compare against the top <code>Received</code> timestamp.</td><td>Set by sender</td></tr>
+</table>
+
+<h2>Routing: where it actually went</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th><th>Notes</th></tr>
+<tr><td><code>Received</code></td><td>One line per hop, prepended by each server. Contains <code>from</code> name, bracketed IP, <code>by</code> server, protocol and timestamp.</td><td>Read bottom-up. The bracketed IP is what the receiving server observed, so it is the strongest network indicator in the file.</td></tr>
+<tr><td><code>X-Originating-IP</code></td><td>Added by some webmail providers to show the web client's IP.</td><td>Sender-influenced. Do not treat as fact.</td></tr>
+<tr><td><code>Received-SPF</code></td><td>The receiving MTA's SPF evaluation, often with an <code>explanation</code> and the mechanism that matched.</td><td>Useful for debugging why SPF passed or failed.</td></tr>
+</table>
+
+<h2>Authentication: what the receiver concluded</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th><th>Notes</th></tr>
+<tr><td><code>Authentication-Results</code></td><td>Written by the final receiving server: SPF, DKIM and DMARC verdicts, plus DKIM signing domains and DMARC policy action.</td><td>The most trustworthy block in the header. This is what your triage verdict should quote.</td></tr>
+<tr><td><code>DKIM-Signature</code></td><td>The signature itself: <code>d=</code> signing domain, <code>s=</code> selector, <code>h=</code> signed headers, <code>bh=</code> body hash, <code>b=</code> signature.</td><td>A broken <code>bh=</code> means the body changed in transit — normal for some mailing lists, damning elsewhere.</td></tr>
+<tr><td><code>ARC-Seal</code> / <code>ARC-Message-Signature</code> / <code>ARC-Authentication-Results</code></td><td>Authentication chain preserved across forwarders.</td><td>Explains why DMARC can pass on a forwarded message that appears rewritten.</td></tr>
+</table>
+
+<h2>Content and structure</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>Subject</code></td><td>May be RFC 2047 encoded (<code>=?UTF-8?B?...?=</code> or <code>=?UTF-8?Q?...?=</code>) — decode before quoting it, otherwise your ticket shows base64 instead of the actual lure.</td></tr>
+<tr><td><code>MIME-Version</code> / <code>Content-Type</code></td><td><code>multipart/alternative</code> means a text and an HTML part; a mismatch between what the text says and what the HTML renders is a common phishing trick.</td></tr>
+<tr><td><code>Content-Transfer-Encoding</code></td><td>Usually <code>base64</code> or <code>quoted-printable</code>. Long base64 blobs after the headers are body parts, not evidence by themselves.</td></tr>
+<tr><td><code>List-Unsubscribe</code>, <code>Precedence: bulk</code></td><td>Bulk-mail markers. Presence means "probably a marketing platform", not "safe".</td></tr>
+</table>
+
+<h2>Client and anti-spam hints</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th><th>Caution</th></tr>
+<tr><td><code>X-Mailer</code> / <code>User-Agent</code></td><td>The sending library or client. Phishing kits leave distinctive values here.</td><td>Trivially spoofable.</td></tr>
+<tr><td><code>X-Forefront-Antispam-Report</code>, <code>X-MS-Exchange-Organization-*</code>, <code>X-Spam-Status</code>, <code>X-Spam-Score</code></td><td>Vendor spam filtering metadata: rule hits, scores, bulk complaint levels.</td><td>Useful correlation, vendor-specific.</td></tr>
+<tr><td><code>X-Custom-*</code></td><td>Platform or campaign identifiers. Great for linking several reports into one campaign.</td><td>Sender-controlled.</td></tr>
+</table>
+
+<h2>Rules of thumb</h2>
+<ul>
+<li><strong>Trust ordering:</strong> <code>Authentication-Results</code> and the bracketed IPs in <code>Received</code> are written by servers you or your provider control. <code>From</code>, <code>Reply-To</code>, <code>Subject</code>, <code>X-*</code> are written by the sender.</li>
+<li><strong>Decode before you quote.</strong> Encoded subjects and base64 bodies are unreadable in a ticket; decode them, then paste.</li>
+<li><strong>Defang everything you paste.</strong> <code>hxxps://</code>, <code>[.]</code>, <code>[@]</code> — a ticket is often read on a machine with no proxy.</li>
+<li><strong>Two fields beat one.</strong> The strongest tickets pair an authentication verdict with a network fact (ingress IP, reverse DNS, Message-ID domain).</li>
+</ul>
+<p>Related: <a href="/how-to-read-email-headers/">how to pull and read the raw header</a>, and <a href="/spf-dkim-dmarc-check/">what a pass or fail actually proves</a>.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/how-to-read-email-headers/">How to read headers</a></li><li><a href="/email-header-fields-explained/">Field reference</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/analyze-eml-without-uploading/">Analyze .eml safely</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

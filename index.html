@@ -1341,14 +1341,19 @@
   function toPassFail(rawStatus) {
     var s = String(rawStatus || "").toLowerCase().trim();
     if (!s) return "";
+    // Distinct states, not pass/fail: "none" means no result was produced (usually no record),
+    // temperror is transient, softfail is an SPF-only weak result. Calling them all "Fail" is a
+    // factual error an analyst will act on.
     if (s === "pass") return "Pass";
     if (s === "fail" || s === "hardfail") return "Fail";
-    if (s === "softfail") return "Fail (SoftFail)";
-    if (s === "none") return "Fail (None)";
-    if (s === "bestguesspass") return "Fail (No DMARC Record / BestGuessPass)";
-    if (s === "neutral") return "Fail (Neutral)";
-    if (s === "temperror" || s === "permerror") return "Fail (" + s + ")";
-    return "Fail (" + rawStatus + ")";
+    if (s === "softfail") return "SoftFail";
+    if (s === "none") return "None";
+    if (s === "neutral") return "Neutral";
+    if (s === "temperror") return "TempError";
+    if (s === "permerror") return "PermError";
+    if (s === "bestguesspass") return "BestGuessPass";
+    if (s === "policy") return "Policy";
+    return rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
   }
 
   // --------------------------------------------------------------------------
@@ -1622,9 +1627,16 @@
     if (statusText === "Pass") {
       tileEl.classList.add("pass");
       valEl.textContent = "✓ Pass";
-    } else if (statusText && statusText.indexOf("Fail") === 0) {
+    } else if (/^(Fail|SoftFail|PermError)/.test(statusText || "")) {
       tileEl.classList.add("fail");
       valEl.textContent = "✕ " + statusText;
+    } else if (/^(None|Neutral|TempError|BestGuessPass|Policy)/.test(statusText || "")) {
+      // a result exists, it just isn't a pass or a failure — show it verbatim, don't invent a verdict
+      tileEl.classList.add("neutral");
+      valEl.textContent = statusText;
+    } else if (statusText) {
+      tileEl.classList.add("neutral");
+      valEl.textContent = statusText;
     } else {
       tileEl.classList.add("neutral");
       valEl.textContent = "Not Present";
@@ -1638,7 +1650,7 @@
     var hasFail = false;
     for (var i = 0; i < statuses.length; i++) {
       if (statuses[i] === "Pass") passCount++;
-      else if (statuses[i] && statuses[i].indexOf("Fail") === 0) hasFail = true;
+      else if (statuses[i] && /^(Fail|SoftFail|PermError)/.test(statuses[i])) hasFail = true;
     }
 
     var circumference = 2 * Math.PI * 34; // ~213.63
@@ -1892,6 +1904,7 @@
   if (!rawInput || !results || !panelDetails || !socOut) return;
 
   var MARK = "ANALYST_EXTRA_V1";
+  var lastData = null;
 
   // ---------------------------------------------------------------- utilities
   function bytesOfB64(b64) {
@@ -2002,24 +2015,25 @@
     return { from: fromHost, by: byHost, proto: withProto, ip: ip, date: dateStr.trim(), time: isNaN(t) ? null : t };
   }
 
-  function parseParts(headerPart, body) {
+  // Walks nested multiparts (multipart/alternative inside multipart/mixed, etc.)
+  function parseParts(headerPart, body, depth) {
+    depth = depth || 0;
     var ctype = headerValue(headerPart, "Content-Type");
     var boundary = (ctype.match(/boundary="?([^";]+)"?/i) || [])[1] || "";
-    var parts = [];
-    if (boundary && body) {
-      var chunks = body.split("--" + boundary);
-      for (var i = 0; i < chunks.length; i++) {
-        var c = chunks[i].replace(/^\n+/, "").replace(/\n+$/, "");
-        if (!c || c === "--") continue;
-        var idx = c.indexOf("\n\n");
-        var ph = idx === -1 ? c : c.slice(0, idx);
-        var pb = idx === -1 ? "" : c.slice(idx + 2);
-        parts.push({ headers: ph, body: pb });
-      }
-    } else {
-      parts.push({ headers: headerPart, body: body });
+    if (!boundary || !body || depth > 4) return [{ headers: headerPart, body: body }];
+
+    var chunks = body.split("--" + boundary), out = [];
+    for (var i = 0; i < chunks.length; i++) {
+      var c = chunks[i].replace(/^\n+/, "").replace(/\n+$/, "");
+      if (!c || c === "--") continue;
+      var idx = c.indexOf("\n\n");
+      var ph = idx === -1 ? c : c.slice(0, idx);
+      var pb = idx === -1 ? "" : c.slice(idx + 2);
+      var inner = (headerValue(ph, "Content-Type").match(/^multipart\//i));
+      if (inner) out = out.concat(parseParts(ph, pb, depth + 1));
+      else out.push({ headers: ph, body: pb });
     }
-    return parts;
+    return out.length ? out : [{ headers: headerPart, body: body }];
   }
 
   // ------------------------------------------------------------------- enrich
@@ -2046,6 +2060,21 @@
     return Object.keys(links).map(function (u) { return { url: u, host: links[u] }; });
   }
 
+  function decodeQP(s) {
+    s = String(s).replace(/=\r?\n/g, "");           // soft line breaks
+    var out = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (c === "=" && /^[0-9A-Fa-f]{2}$/.test(s.substr(i + 1, 2))) {
+        out.push(parseInt(s.substr(i + 1, 2), 16));
+        i += 2;
+      } else {
+        out.push(s.charCodeAt(i) & 0xff);
+      }
+    }
+    return new Uint8Array(out);
+  }
+
   function collectAttachments(parts) {
     var out = [];
     parts.forEach(function (p) {
@@ -2057,7 +2086,10 @@
       name = unescapeHtml(name).replace(/^utf-8''/i, "");
       try { name = decodeURIComponent(name); } catch (e) {}
       var enc = headerValue(p.headers, "Content-Transfer-Encoding").toLowerCase();
-      var bytes = enc.indexOf("base64") !== -1 ? bytesOfB64(p.body) : new TextEncoder().encode(p.body || "");
+      var bytes;
+      if (enc.indexOf("base64") !== -1) bytes = bytesOfB64(p.body);
+      else if (enc.indexOf("quoted-printable") !== -1) bytes = decodeQP(p.body);
+      else bytes = new TextEncoder().encode(p.body || "");
       var ext = (name.match(/\.([A-Za-z0-9]{1,8})$/g) || []).join("");
       var doubleExt = /\.(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|gif|zip|rar)\.(exe|scr|js|vbs|bat|cmd|lnk|hta|ps1|jar|iso|img|hta|wsf)$/i.test(name);
       out.push({
@@ -2101,16 +2133,19 @@
     // --- authentication: the tiles above already print the SPF/DKIM/DMARC values.
     // What they do not say is whether those results ALIGN with the From domain (DMARC alignment).
     var auth = { aligned: false, line: "" };
-    if (/^Pass/i.test(d.dmarc || "")) {
+    if (/^Pass$/i.test((d.dmarc || "").trim())) {
       auth.aligned = true;
       auth.line = "Aligned with " + fromDom + ": the authenticated identity matches the From domain.";
-    } else if (/^Fail/i.test(d.dmarc || "")) {
+    } else if (/^Fail$/i.test((d.dmarc || "").trim())) {
       auth.line = "Not aligned with " + fromDom + ": the message authenticated as something other than the From domain.";
       if (/^Pass/i.test(d.spf || "") && d.rpDom && d.rpDom !== d.fromDom) {
         auth.line += " SPF passed for " + d.rpDom + " — the envelope sender, i.e. third-party sending infrastructure.";
       }
-    } else {
+    } else if (!(d.dmarc || "").trim()) {
       auth.line = "No DMARC result was present in Authentication-Results, so alignment cannot be determined from this header.";
+    } else {
+      // a result exists but it is neither pass nor fail (temperror, permerror, neutral, none, …)
+      auth.line = "DMARC returned \"" + d.dmarc + "\" for " + fromDom + " — alignment cannot be determined from that result.";
     }
 
     // --- neutral observations
@@ -2223,7 +2258,7 @@
 
     // 1. alignment only — SPF/DKIM/DMARC values already appear in the tiles above
     var ob = observations(d);
-    var authCls = ob.auth.aligned ? "ms-ok" : (/^Fail/i.test(d.dmarc || "") ? "ms-bad" : "ms-unknown");
+    var authCls = ob.auth.aligned ? "ms-ok" : (/^Fail$/i.test((d.dmarc || "").trim()) ? "ms-bad" : "ms-unknown");
     html += section("Identity alignment",
       '<div class="ms-auth ' + authCls + '"><div class="ms-auth-note">' + esc(ob.auth.line) + '</div></div>');
 
@@ -2291,11 +2326,12 @@
     // 6. export
     html += section("Export",
       '<div class="ms-btnrow">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
       '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-iocs">Copy IOCs (CSV)</button>' +
       '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-stix">Copy STIX-lite</button>' +
       '<button type="button" class="btn btn-sm" data-ms="share">Copy share link</button>' +
       "</div>" +
-      '<p class="ms-empty">The share link carries the header inside the URL fragment: no server, nothing uploaded, and the recipient sees the same analysis.</p>');
+      '<p class="ms-empty">"Copy full triage" combines the report above with everything in this panel. The report textarea itself is left untouched. The share link carries the header inside the URL fragment: no server, nothing uploaded.</p>');
 
     return html;
   }
@@ -2326,42 +2362,9 @@
     }
     host.innerHTML = buildExtras(d);
 
-    // append to the copy-ready report (idempotent)
-    var base = socOut.value || "";
-    var cut = base.indexOf("\n\n--- " + MARK);
-    if (cut !== -1) base = base.slice(0, cut);
-    var extra = [];
-    extra.push("");
-    extra.push("Identity alignment: " + ob.auth.line);
-    extra.push("");
-    extra.push("Signals to review:");
-    ob.signals.forEach(function (s) { extra.push("  - " + s); });
-    extra.push("");
-    extra.push("Suggested next checks:");
-    ob.checks.forEach(function (c) { extra.push("  - " + c); });
-    if (d.links.length) {
-      extra.push("");
-      extra.push("Links (defanged):");
-      d.links.slice(0, 20).forEach(function (l) { extra.push("- " + defangUrl(l.url)); });
-    }
-    if (d.attachments.length) {
-      extra.push("");
-      extra.push("Attachments:");
-      d.attachments.forEach(function (a) {
-        extra.push("- " + a.name + " (" + (a.mime || "unknown") + ", " + a.size + " bytes)" + (a.sha256 ? " sha256=" + a.sha256 : ""));
-      });
-    }
-    if (d.chain.length) {
-      extra.push("");
-      extra.push("Received chain (bottom-up):");
-      d.chain.forEach(function (h) {
-        extra.push("  " + h.n + ". from " + (h.from || "?") + " by " + (h.by || "?") +
-                   (h.ip ? " [" + defangDomain(h.ip) + "]" : "") + (h.delta !== null ? " dt=" + h.delta + "s" : ""));
-      });
-    }
-    extra.push("");
-    extra.push("--- " + MARK + " (client-side enrichment; original report above is untouched)");
-    socOut.value = base + extra.join("\n");
+    // The base app owns #socReportOutput and rewrites it on its own render pass,
+    // so anything appended there is lost. Keep the data and compose at copy time instead.
+    lastData = d;
 
     // wire the buttons
     host.querySelectorAll("[data-ms]").forEach(function (b) {
@@ -2369,11 +2372,54 @@
         var act = b.getAttribute("data-ms");
         if (act === "copy-links") copy(d.links.map(function (l) { return defangUrl(l.url); }).join("\n"), b);
         else if (act === "copy-hashes") copy(d.attachments.map(function (a) { return (a.sha256 || "no-hash") + "  " + a.name; }).join("\n"), b);
+        else if (act === "copy-full") copy(fullTriage(d), b);
         else if (act === "copy-iocs") copy(iocList(d).map(function (p) { return p[0] + "," + p[1]; }).join("\n"), b);
         else if (act === "copy-stix") copy(stix(d), b);
         else if (act === "share") shareLink(b);
       });
     });
+  }
+
+  // The app's own report, plus the analyst block, built on demand so it cannot be overwritten.
+  function fullTriage(d) {
+    var base = (socOut.value || "").trim();
+    var ob = observations(d);
+    var lines = [];
+    if (base) { lines.push(base); lines.push(""); }
+    lines.push("=== TRIAGE ADDENDUM (client-side) ===");
+    lines.push("");
+    lines.push("Identity alignment: " + ob.auth.line);
+    lines.push("");
+    lines.push("Signals to review:");
+    ob.signals.forEach(function (s) { lines.push("  - " + s); });
+    lines.push("");
+    lines.push("Suggested next checks:");
+    ob.checks.forEach(function (c) { lines.push("  - " + c); });
+    if (d.links.length) {
+      lines.push("");
+      lines.push("Links (defanged):");
+      d.links.forEach(function (l) { lines.push("  - " + defangUrl(l.url)); });
+    }
+    if (d.attachments.length) {
+      lines.push("");
+      lines.push("Attachments:");
+      d.attachments.forEach(function (a) {
+        lines.push("  - " + a.name + " (" + (a.mime || "unknown") + ", " + a.size + " bytes)" +
+                   (a.sha256 ? " sha256=" + a.sha256 : ""));
+      });
+    }
+    if (d.chain.length) {
+      lines.push("");
+      lines.push("Received chain (bottom-up):");
+      d.chain.forEach(function (h2) {
+        lines.push("  " + h2.n + ". from " + (h2.from || "?") + " by " + (h2.by || "?") +
+                   (h2.ip ? " [" + defangDomain(h2.ip) + "]" : "") +
+                   (h2.delta !== null ? " dt=" + h2.delta + "s" : ""));
+      });
+    }
+    lines.push("");
+    lines.push("--- " + MARK + " (no verdict by design: authentication is a fact about a domain, not intent)");
+    return lines.join("\n");
   }
 
   function copy(text, btn) {

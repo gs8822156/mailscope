@@ -2317,8 +2317,6 @@
     html += '<div class="ms-btnrow ms-export">' +
       '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
       '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
-      '<button type="button" class="btn btn-sm" data-ms="copy-stix">STIX-lite</button>' +
-      '<button type="button" class="btn btn-sm" data-ms="share">Share link</button>' +
       "</div>";
 
     return html;
@@ -2364,8 +2362,6 @@
         else if (act === "copy-hashes") copy(d.attachments.map(function (a) { return (a.sha256 || "no-hash") + "  " + a.name; }).join("\n"), b);
         else if (act === "copy-full") copy(fullTriage(d), b);
         else if (act === "copy-iocs") copy(iocList(d).map(function (p) { return p[0] + "," + p[1]; }).join("\n"), b);
-        else if (act === "copy-stix") copy(stix(d), b);
-        else if (act === "share") shareLink(b);
       });
     });
   }
@@ -2459,26 +2455,9 @@
     if (done) done();
   }
 
-  function stix(d) {
-    var objs = iocList(d).map(function (p, i) {
-      return {
-        type: p[0] === "url" ? "url" : (p[0] === "ipv4-addr" ? "ipv4-addr" : (p[0] === "file" ? "file" : "domain-name")),
-        spec_version: "2.1",
-        id: "indicator--" + (i + 1),
-        value: p[1]
-      };
-    });
-    return JSON.stringify({ type: "bundle", id: "bundle--mailscope", spec_version: "2.1", objects: objs }, null, 2);
-  }
 
-  function shareLink(btn) {
-    var raw = rawInput.value || "";
-    if (!raw) return;
-    var b64 = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    var url = location.origin + location.pathname + "#r=" + b64;
-    if (url.length > 20000) { alert("Header is too large to share as a link (" + url.length + " chars)."); return; }
-    copy(url, btn);
-  }
+
+
 
   // ------------------------------------------------------------- integration
   function enrichNow() {
@@ -2526,20 +2505,7 @@
   }, 400);
 
   // share link on load: #r=<base64url of the raw header>
-  function loadShared() {
-    var h = location.hash || "";
-    if (h.indexOf("#r=") !== 0) return;
-    try {
-      var b64 = h.slice(3).replace(/-/g, "+").replace(/_/g, "/");
-      var txt = decodeURIComponent(escape(atob(b64)));
-      rawInput.value = txt;
-      rawInput.dispatchEvent(new Event("input", { bubbles: true }));
-      var btn = document.getElementById("btnAnalyze");
-      if (btn) btn.click();
-    } catch (e) { /* ignore malformed links */ }
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadShared);
-  else loadShared();
+
 })();
 
 </script>

@@ -153,16 +153,7 @@
     letter-spacing: -0.02em;
   }
 
-  .badge-beta {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: var(--accent-blue-soft);
-    color: var(--accent-blue-light);
-    border: 1px solid rgba(96, 165, 250, 0.3);
-  }
+  
 
   .nav-right {
     display: flex;
@@ -305,16 +296,7 @@
     border-radius: 2px 2px 0 0;
   }
 
-  .soon-tag {
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: rgba(148, 163, 184, 0.1);
-    color: var(--text-muted);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-  }
+  
 
   /* ==========================================================================
      Input Card
@@ -922,6 +904,14 @@
     .kv-row { grid-template-columns: 1fr; gap: 4px; }
     .privacy-pill span.hide-sm { display: none; }
   }
+  html { color-scheme: dark; }
+  html::-webkit-scrollbar, body::-webkit-scrollbar, .report-textarea::-webkit-scrollbar, .ms-graph::-webkit-scrollbar { width: 10px; height: 10px; }
+  html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background: #2a3752; border-radius: 6px; }
+  html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: #0b1220; }
+  .report-textarea::-webkit-scrollbar-thumb, .ms-graph::-webkit-scrollbar-thumb {
+    background: #2a3752; border-radius: 6px; }
+  .report-textarea::-webkit-scrollbar-track, .ms-graph::-webkit-scrollbar-track {
+    background: #131b2b; border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -938,7 +928,6 @@
         <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
       </svg>
       <span class="brand-name">MailScope</span>
-      <span class="badge-beta">BETA</span>
     </a>
 
     <div class="nav-right">
@@ -947,7 +936,6 @@
         <span>100% Client-Side</span>
         <span class="hide-sm">&middot; Zero Uploads</span>
       </div>
-      <button type="button" class="nav-link-btn" id="btnOpenRoadmap">Roadmap</button>
     </div>
   </div>
 </nav>
@@ -965,16 +953,9 @@
         <path d="M8 10l3 2 3-2"></path>
       </svg>
     </div>
-    <h1>Analyze email headers instantly</h1>
-    <p>Extract authentication results, identity alignment, the delivery path and a sanitized, ticket-ready report — directly in your browser. Nothing is ever sent to a server.</p>
+    <h1>Analyze email headers without uploading them</h1>
+    <p>Paste a raw header: authentication results, the real delivery path, defanged links and a ticket-ready report — parsed in your browser, never sent anywhere.</p>
   </section>
-
-  <!-- Minimal Centered Mode Tabs -->
-  <div class="mode-tabs" role="tablist" aria-label="Analyzer modes">
-    <button type="button" class="mode-tab active" role="tab" aria-selected="true">EMAIL HEADERS</button>
-    <span class="mode-tab" aria-disabled="true">IOC ENRICHMENT <span class="soon-tag">Soon</span></span>
-    <span class="mode-tab" aria-disabled="true">BULK .EML <span class="soon-tag">Soon</span></span>
-  </div>
 
   <!-- Input Card -->
   <section class="card input-card">
@@ -1087,13 +1068,7 @@
       <div id="panelReport" class="tab-panel" role="tabpanel">
         <div class="report-toolbar">
           <span class="hint-text">Sanitized plain-text report formatted for ServiceNow, Sentinel, and Defender closure notes.</span>
-          <button type="button" class="btn btn-primary btn-sm" id="btnCopyReport">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-            </svg>
-            <span id="copyReportLabel">Copy Report</span>
-          </button>
+
         </div>
         <textarea id="socReportOutput" class="report-textarea" spellcheck="false"></textarea>
       </div>
@@ -1115,7 +1090,6 @@
       <a class="footer-link" href="/phishing-triage-template/">Triage template</a>
       <a class="footer-link" href="/email-header-cheatsheet/">Cheat sheet (PDF)</a>
       <button type="button" class="footer-link" id="btnFooterPrivacy">Privacy</button>
-      <button type="button" class="footer-link" id="btnFooterPro">Future Pro Services</button>
     </div>
   </div>
 </footer>
@@ -1126,7 +1100,7 @@
 <div id="infoModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
   <div class="modal-box">
     <div class="modal-header">
-      <h3 id="modalTitle" class="modal-title">MailScope Privacy &amp; Roadmap</h3>
+      <h3 id="modalTitle" class="modal-title">Privacy</h3>
       <button type="button" class="modal-close" id="btnCloseModal" aria-label="Close">&times;</button>
     </div>
     <p style="font-size:13px; color:var(--text-secondary);">
@@ -1187,8 +1161,6 @@
   var panelDetails = document.getElementById("panelDetails");
   var panelReport = document.getElementById("panelReport");
 
-  var btnCopyReport = document.getElementById("btnCopyReport");
-  var copyReportLabel = document.getElementById("copyReportLabel");
   var btnQuickCopy = document.getElementById("btnQuickCopy");
   var quickCopyLabel = document.getElementById("quickCopyLabel");
 
@@ -1801,9 +1773,6 @@
     });
   }
 
-  btnCopyReport.addEventListener("click", function () {
-    triggerCopyFeedback(copyReportLabel, "Copy Report");
-  });
 
   btnQuickCopy.addEventListener("click", function () {
     triggerCopyFeedback(quickCopyLabel, "Copy SOC Report");
@@ -1818,10 +1787,7 @@
   // Roadmap / Privacy Modal
   function openModal() { infoModal.classList.add("open"); }
   function closeModal() { infoModal.classList.remove("open"); }
-
-  document.getElementById("btnOpenRoadmap").addEventListener("click", openModal);
   document.getElementById("btnFooterPrivacy").addEventListener("click", openModal);
-  document.getElementById("btnFooterPro").addEventListener("click", openModal);
   document.getElementById("btnCloseModal").addEventListener("click", closeModal);
   document.getElementById("btnDoneModal").addEventListener("click", closeModal);
   infoModal.addEventListener("click", function (e) {
@@ -1842,8 +1808,15 @@
 @media (max-width:560px){
   #panelDetails .kv-row{grid-template-columns:1fr;gap:2px;padding:7px 2px}
 }
+@media (max-width:640px){
+  .auth-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .auth-tile{padding:9px 6px;align-items:center;text-align:center}
+  .auth-tile-label{font-size:10px}
+  .auth-tile-val{font-size:11.5px}
+}
 .ms-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.ms-counts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin:10px 0 4px}
+.ms-topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 18px}
+.ms-counts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
 .ms-more{font-size:12.5px}
 .ms-more>summary{cursor:pointer;list-style:none;padding:5px 11px;border:1px solid var(--border-subtle);border-radius:999px;color:var(--text-secondary);background:var(--bg-elevated);display:inline-block}
 .ms-more>summary::-webkit-details-marker{display:none}
@@ -1854,7 +1827,7 @@
 .ms-more-wide{display:block;margin:8px 0}
 .ms-more-wide>summary{border-radius:8px;display:block}
 .ms-count{font-size:12.5px;color:var(--text-muted);padding:5px 11px;border:1px solid var(--border-subtle);border-radius:999px;background:var(--bg-elevated)}
-.ms-export{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.ms-export{margin:0;justify-content:flex-end}
 .ms-auth{border:1px solid var(--border-subtle);border-radius:8px;padding:9px 12px;background:var(--bg-elevated)}
 .ms-auth.ms-ok{border-left:4px solid #22c55e}
 .ms-auth.ms-bad{border-left:4px solid #ef4444}
@@ -1876,7 +1849,7 @@
 .ms-graph .arrow{stroke:var(--border-focus);stroke-width:1.6;fill:none}
 .ms-graph .arrow-ext{stroke:#f59e0b}
 .ms-graph .arrow-unknown{stroke:var(--text-muted);stroke-dasharray:3 3}
-.ms-graph .a-label{fill:var(--text-secondary);font:9.5px var(--font-mono)}
+.ms-graph .a-label{fill:var(--text-secondary);font:9px var(--font-mono)}
 .ms-hash{font-size:11px;color:var(--text-muted);word-break:break-all}
 .ms-empty{font-size:12.5px;color:var(--text-muted);margin:8px 0 0}
 .pill-warn{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.12);color:#f59e0b}
@@ -2151,7 +2124,7 @@
     function esc2(s) { return String(s == null ? "" : s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
     function cut(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 
-    var NW = 168, NH = 74, GAP = 58, TOP = 14, H = NH + TOP + 30;
+    var NW = 168, NH = 74, GAP = 76, TOP = 14, H = NH + TOP + 30;
     var nodes = [];
     nodes.push({ label: chain[0].from || "unknown sender",
                  sub: chain[0].ip ? defangDomain(chain[0].ip) : "no IP seen",
@@ -2186,7 +2159,9 @@
         var cls = (i === 0 ? " arrow-ext" : (i === nodes.length - 2 ? " arrow-unknown" : ""));
         parts.push('<path class="arrow' + cls + '" d="M' + (ax + 2) + " " + ay + " L" + (ax + bw - 8) + " " + ay + '"/>');
         parts.push('<path class="arrow' + cls + '" d="M' + (ax + bw - 12) + " " + (ay - 4) + " L" + (ax + bw - 7) + " " + ay + " L" + (ax + bw - 12) + " " + (ay + 4) + '"/>');
-        var lbl = (hop.proto || "") + (hop.delta !== null && hop.delta !== undefined ? "  Δ" + hop.delta + "s" : "");
+        // the last segment leads out of the header: no protocol is claimed for it
+        var isLast = (i === nodes.length - 2);
+        var lbl = isLast ? "" : (hop.proto || "") + (hop.delta !== null && hop.delta !== undefined ? "  Δ" + hop.delta + "s" : "");
         if (lbl.trim()) {
           parts.push('<text class="a-label" x="' + (ax + 4) + '" y="' + (ay - 8) + '">' + esc2(lbl) + "</text>");
         }
@@ -2200,9 +2175,11 @@
   function buildExtras(d) {
     var html = "";
 
-    // 1. counts — the only summary; details expand on demand
+    // 1. one row: counts left, actions right
+    // 2. counts — the only summary; details expand on demand
+    var pillRow = "";
     if (d.links.length || d.attachments.length || d.chain.length) {
-      html += '<div class="ms-counts">' +
+      pillRow += '<div class="ms-counts">' +
         (d.links.length ? '<details class="ms-more"><summary>' + d.links.length + ' link' + (d.links.length > 1 ? "s" : "") + '</summary>' +
           '<div class="kv-table">' + d.links.map(function (l) {
             return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div><div class="kv-val">' + esc(defangUrl(l.url)) +
@@ -2218,17 +2195,24 @@
         "</div>";
     }
 
+    if (pillRow) {
+      html += '<div class="ms-topbar">' + pillRow +
+        '<div class="ms-btnrow ms-export">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
+        '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
+        "</div></div>";
+    } else {
+      html += '<div class="ms-btnrow ms-export">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
+        '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
+        "</div>";
+    }
+
     // 2. path
     if (d.chain.length) {
       html += section("Delivery path", chainSvg(d.chain) +
         '<p class="ms-empty">Ends at the last server that wrote a Received header — delivery, quarantine and rejection are not visible here.</p>');
     }
-
-    // 3. export
-    html += '<div class="ms-btnrow ms-export">' +
-      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
-      '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
-      "</div>";
 
     return html;
   }
@@ -2309,6 +2293,33 @@
     return lines.join("\n").trim();
   }
 
+  // The app renders OSINT as one row per link (URL + Copy + Open). Collapse it to chips.
+  // Re-runs on every poll tick: the app rebuilds that table on its own schedule.
+  function compactBase() {
+    var t = document.getElementById("osintTable");
+    if (!t) return;
+    var rows = t.querySelectorAll(".kv-row");
+    if (!rows.length) return;
+    var bar = document.createElement("div");
+    bar.className = "ms-osint";
+    Array.prototype.forEach.call(rows, function (row) {
+      var a = row.querySelector("a");
+      if (!a || !a.getAttribute("href")) return;
+      var key = row.querySelector(".kv-key");
+      var label = key ? key.textContent.replace(/\bOpen\b\s*↗?/i, "").trim() : "";
+      if (!label) label = (a.textContent || "").replace(/\bOpen\b\s*↗?/i, "").trim() || "Open";
+      var l = document.createElement("a");
+      l.href = a.getAttribute("href");
+      l.target = "_blank";
+      l.rel = "noopener noreferrer";
+      l.textContent = label;
+      bar.appendChild(l);
+    });
+    if (!bar.children.length) return;
+    t.innerHTML = "";
+    t.appendChild(bar);
+  }
+
   function copy(text, btn) {
     var done = function () {
       var t = btn.textContent;
@@ -2372,6 +2383,8 @@
     var sig = (rawInput.value || "").length + "|" + (socOut.value || "").length;
     var ready = (socOut.value || "").length > 80 && (rawInput.value || "").trim().length > 40;
     if (ready && sig !== lastSig) { lastSig = sig; enrichNow(); }
+    // the base app builds its OSINT table on its own schedule; re-compact on each tick
+    compactBase();
   }, 400);
 
   // share link on load: #r=<base64url of the raw header>

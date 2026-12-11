@@ -1623,23 +1623,14 @@
   }
 
   function updateAuthTile(tileEl, valEl, statusText) {
+    // Binary by design: pass is green, everything else (fail, softfail, none, absent) is red.
     tileEl.className = "auth-tile";
     if (statusText === "Pass") {
       tileEl.classList.add("pass");
       valEl.textContent = "✓ Pass";
-    } else if (/^(Fail|SoftFail|PermError)/.test(statusText || "")) {
-      tileEl.classList.add("fail");
-      valEl.textContent = "✕ " + statusText;
-    } else if (/^(None|Neutral|TempError|BestGuessPass|Policy)/.test(statusText || "")) {
-      // a result exists, it just isn't a pass or a failure — show it verbatim, don't invent a verdict
-      tileEl.classList.add("neutral");
-      valEl.textContent = statusText;
-    } else if (statusText) {
-      tileEl.classList.add("neutral");
-      valEl.textContent = statusText;
     } else {
-      tileEl.classList.add("neutral");
-      valEl.textContent = "Not Present";
+      tileEl.classList.add("fail");
+      valEl.textContent = "✕ " + (statusText || "Not Present");
     }
   }
 
@@ -1659,13 +1650,8 @@
     gaugeRing.style.strokeDashoffset = offset.toFixed(2);
     gaugeScoreText.textContent = passCount + "/3";
 
-    if (passCount === 3) {
-      gaugeRing.style.stroke = "#22c55e";
-    } else if (passCount === 0 || hasFail) {
-      gaugeRing.style.stroke = "#ef4444";
-    } else {
-      gaugeRing.style.stroke = "#f59e0b";
-    }
+    // green only when all three pass; anything less is red
+    gaugeRing.style.stroke = (passCount === 3) ? "#22c55e" : "#ef4444";
 
     // 2. Auth Tiles
     updateAuthTile(tileSpf, valSpf, d.spf);
@@ -1902,13 +1888,10 @@
 /* MailScope — analyst module (additive; does not touch the existing parser).
  *
  * Adds the things a phishing triage actually needs and that the base app omits:
- *   1. Identity alignment + signals to review (no verdict: authentication is a fact about
- *      a domain, not a judgement about intent — a compromised mailbox passes everything)
- *   2. Links extracted from the body, decoded and defanged, with copy-all
- *   3. Attachments: filename, real extension, declared type, SHA-256 of decoded bytes
- *   4. Received chain table: hops, time deltas, HELO/PTR mismatch
- *   5. Identity divergence: Reply-To / link domains vs From, lookalike detection
- *   6. IOC export (CSV / JSON / STIX-lite) and a shareable client-side report link
+ *   1. Body links, decoded, deduped, defanged, lookalike-flagged, copy-all
+ *   2. Attachments: filename, declared type, size, SHA-256 of the decoded bytes
+ *   3. Delivery path graph: the Received chain drawn as hops, bottom-up
+ *   4. IOC export (CSV) and a copy-ready triage addendum
  *
  * Everything runs in the browser. No network calls.
  */
@@ -1963,9 +1946,6 @@
     if (at === -1) return "";
     return a.slice(at + 1).replace(/[>).,;"']+$/, "");
   }
-
-  // Accepts either an address (user@host) or a bare domain (envelope sender domains).
-  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
   function domainFrom(v) {
     var s = String(v || "").trim().replace(/^<|>$/g, "");
@@ -2145,62 +2125,6 @@
   }
 
   // No verdict. Authentication is a fact about a domain, not a judgement about intent:
-  // a compromised mailbox passes every check. We report observations and let the analyst decide.
-  function observations(d) {
-    var signals = [], checks = [];
-    var fromDom = d.fromDom || "(unknown)";
-
-    // --- authentication: the tiles above already print the SPF/DKIM/DMARC values.
-    // What they do not say is whether those results ALIGN with the From domain (DMARC alignment).
-    var auth = { aligned: false, line: "" };
-    if (/^Pass$/i.test((d.dmarc || "").trim())) {
-      auth.aligned = true;
-      auth.line = "Aligned with " + fromDom + ": the authenticated identity matches the From domain.";
-    } else if (/^Fail$/i.test((d.dmarc || "").trim())) {
-      auth.line = "Not aligned with " + fromDom + ": the message authenticated as something other than the From domain.";
-      if (/^Pass/i.test(d.spf || "") && d.rpDom && d.rpDom !== d.fromDom) {
-        auth.line += " SPF passed for " + d.rpDom + " — the envelope sender, i.e. third-party sending infrastructure.";
-      }
-    } else if (!(d.dmarc || "").trim()) {
-      auth.line = "No DMARC result was present in Authentication-Results, so alignment cannot be determined from this header.";
-    } else {
-      // a result exists but it is neither pass nor fail (temperror, permerror, neutral, none, …)
-      auth.line = "DMARC returned \"" + d.dmarc + "\" for " + fromDom + " — alignment cannot be determined from that result.";
-    }
-
-    // --- neutral observations
-    if (d.replyDom && d.fromDom && d.replyDom !== d.fromDom) {
-      signals.push("Reply-To domain (" + d.replyDom + ") differs from the From domain (" + d.fromDom + ").");
-      if (lookalike(d.replyDom, d.fromDom)) signals.push("Reply-To domain resembles the From domain (" + d.replyDom + " vs " + d.fromDom + ") — possible lookalike.");
-    }
-    var lk = d.links.filter(function (l) { return lookalike(l.host, d.fromDom); });
-    if (lk.length) {
-      signals.push(plural(lk.length, "link") + " point" + (lk.length === 1 ? "s" : "") + " at a host resembling the From domain: " + lk.map(function (l) { return l.host; }).slice(0, 2).join(", ") + ".");
-    }
-    if (d.links.length && d.fromDom) {
-      var offDomain = d.links.filter(function (l) { return l.host && l.host.indexOf(d.fromDom) === -1 && !lookalike(l.host, d.fromDom); });
-      if (offDomain.length) signals.push(plural(offDomain.length, "link") + " point" + (offDomain.length === 1 ? "s" : "") + " at an unrelated domain (" + offDomain.map(function (l) { return l.host; }).slice(0, 2).join(", ") + ").");
-    }
-    d.attachments.forEach(function (a) {
-      // the hash is shown inside the attachment detail — repeating it here is noise
-      if (a.doubleExt) signals.push("Attachment uses a double extension: " + a.name);
-    });
-    if (d.msgId && d.fromDom) {
-      var midDom = (d.msgId.match(/@([^>]+)>?$/) || [])[1] || "";
-      if (midDom && midDom.indexOf(d.fromDom) === -1) signals.push("Message-ID domain (" + midDom + ") differs from the From domain.");
-    }
-    if (!signals.length) signals.push("No divergence found in the fields this tool inspects. That is not a statement about intent — review the body and the sender's history.");
-
-    // --- next checks, phrased as actions rather than conclusions
-    checks.push("Verify the request out of band, using a contact channel you already trust — not a reply to this message.");
-    if (d.replyDom && lookalike(d.replyDom, d.fromDom)) checks.push("Check registration age and reputation of " + d.replyDom + " before treating it as the sender.");
-    lk.forEach(function (l) { checks.push("Look up " + l.host + " (age, hosting, reputation) before anyone opens the link."); });
-    if (d.attachments.length) checks.push("Submit the attachment hash to a sandbox or reputation service; do not open the file on a workstation.");
-    if (/^Pass/i.test(d.dmarc || "")) checks.push("Authentication passed — still consider a compromised sender account: compare the message with this sender's normal behaviour and volume.");
-    checks.push("Check whether other reports share this ingress IP or Message-ID domain — repetition is the strongest signal you have.");
-
-    return { auth: auth, signals: signals, checks: checks };
-  }
 
   // ------------------------------------------------------------------- render
   function esc(s) {
@@ -2274,46 +2198,33 @@
   }
 
   function buildExtras(d) {
-    var ob = observations(d);
-    var authCls = ob.auth.aligned ? "ms-ok" : (/^Fail$/i.test((d.dmarc || "").trim()) ? "ms-bad" : "ms-unknown");
     var html = "";
 
-    // 1. one line: does the authenticated identity match the From domain?
-    html += section("Identity alignment",
-      '<div class="ms-auth ' + authCls + '"><div class="ms-auth-note">' + esc(ob.auth.line) + '</div></div>');
+    // 1. counts — the only summary; details expand on demand
+    if (d.links.length || d.attachments.length || d.chain.length) {
+      html += '<div class="ms-counts">' +
+        (d.links.length ? '<details class="ms-more"><summary>' + d.links.length + ' link' + (d.links.length > 1 ? "s" : "") + '</summary>' +
+          '<div class="kv-table">' + d.links.map(function (l) {
+            return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div><div class="kv-val">' + esc(defangUrl(l.url)) +
+              (lookalike(l.host, d.fromDom) ? ' <span class="pill pill-warn">lookalike</span>' : "") + "</div></div>";
+          }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-links">Copy list</button></div></details>' : "") +
+        (d.attachments.length ? '<details class="ms-more"><summary>' + d.attachments.length + ' attachment' + (d.attachments.length > 1 ? "s" : "") + '</summary>' +
+          '<div class="kv-table">' + d.attachments.map(function (a) {
+            return '<div class="kv-row"><div class="kv-key">' + esc(a.name) + '</div><div class="kv-val">' + esc(a.mime || "unknown") + " · " + a.size + " B" +
+              (a.doubleExt ? ' <span class="pill pill-warn">double extension</span>' : "") +
+              (a.sha256 ? '<br><span class="ms-hash">' + esc(a.sha256) + "</span>" : "") + "</div></div>";
+          }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-hashes">Copy hashes</button></div></details>' : "") +
+        (d.chain.length ? '<span class="ms-count">' + d.chain.length + ' hop' + (d.chain.length > 1 ? "s" : "") + '</span>' : "") +
+        "</div>";
+    }
 
-    // 2. counts, compact — details on demand, nothing expanded by default
-    html += '<div class="ms-counts">' +
-      (d.links.length ? '<details class="ms-more"><summary>' + d.links.length + ' link' + (d.links.length > 1 ? "s" : "") + '</summary>' +
-        '<div class="kv-table">' + d.links.map(function (l) {
-          return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div><div class="kv-val">' + esc(defangUrl(l.url)) +
-            (lookalike(l.host, d.fromDom) ? ' <span class="pill pill-warn">lookalike</span>' : "") + "</div></div>";
-        }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-links">Copy list</button></div></details>' : "") +
-      (d.attachments.length ? '<details class="ms-more"><summary>' + d.attachments.length + ' attachment' + (d.attachments.length > 1 ? "s" : "") + '</summary>' +
-        '<div class="kv-table">' + d.attachments.map(function (a) {
-          return '<div class="kv-row"><div class="kv-key">' + esc(a.name) + '</div><div class="kv-val">' + esc(a.mime || "unknown") + " · " + a.size + " B" +
-            (a.doubleExt ? ' <span class="pill pill-warn">double extension</span>' : "") +
-            (a.sha256 ? '<br><span class="ms-hash">' + esc(a.sha256) + "</span>" : "") + "</div></div>";
-        }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-hashes">Copy hashes</button></div></details>' : "") +
-      (d.chain.length ? '<span class="ms-count">' + d.chain.length + ' hop' + (d.chain.length > 1 ? "s" : "") + '</span>' : "") +
-      "</div>";
-
-    // 3. the observations themselves
-    html += section("Signals to review (" + ob.signals.length + ")",
-      '<ul class="ms-signals">' + ob.signals.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>");
-
-    // 4. path — graph only, no table
+    // 2. path
     if (d.chain.length) {
-      html += section("Delivery path",
-        chainSvg(d.chain) +
+      html += section("Delivery path", chainSvg(d.chain) +
         '<p class="ms-empty">Ends at the last server that wrote a Received header — delivery, quarantine and rejection are not visible here.</p>');
     }
 
-    // 5. next checks, collapsed
-    html += '<details class="ms-more ms-more-wide"><summary>Suggested next checks (' + ob.checks.length + ')</summary>' +
-      '<ul class="ms-checks">' + ob.checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ul></details>";
-
-    // 6. export — buttons only
+    // 3. export
     html += '<div class="ms-btnrow ms-export">' +
       '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
       '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
@@ -2367,20 +2278,12 @@
   }
 
   // The app's own report, plus the analyst block, built on demand so it cannot be overwritten.
+  // The app's own report, plus the extracted facts, built on demand so it cannot be overwritten.
   function fullTriage(d) {
     var base = (socOut.value || "").trim();
-    var ob = observations(d);
     var lines = [];
     if (base) { lines.push(base); lines.push(""); }
-    lines.push("=== TRIAGE ADDENDUM (client-side) ===");
-    lines.push("");
-    lines.push("Identity alignment: " + ob.auth.line);
-    lines.push("");
-    lines.push("Signals to review:");
-    ob.signals.forEach(function (s) { lines.push("  - " + s); });
-    lines.push("");
-    lines.push("Suggested next checks:");
-    ob.checks.forEach(function (c) { lines.push("  - " + c); });
+    lines.push("=== TRIAGE ADDENDUM ===");
     if (d.links.length) {
       lines.push("");
       lines.push("Links (defanged):");
@@ -2403,36 +2306,7 @@
                    (h2.delta !== null ? " dt=" + h2.delta + "s" : ""));
       });
     }
-    lines.push("");
-    lines.push("--- " + MARK + " (no verdict by design: authentication is a fact about a domain, not intent)");
-    return lines.join("\n");
-  }
-
-  // Collapse the app's OSINT table (one row per link) into a single chip row.
-  // Runs after every base re-render; the table is rebuilt each time, so detect rows, not a flag.
-  function compactBase() {
-    var t = document.getElementById("osintTable");
-    if (!t) return;
-    var rows = t.querySelectorAll(".kv-row");
-    if (!rows.length) return;
-    var bar = document.createElement("div");
-    bar.className = "ms-osint";
-    Array.prototype.forEach.call(rows, function (row) {
-      var a = row.querySelector("a");
-      if (!a || !a.getAttribute("href")) return;
-      var key = row.querySelector(".kv-key");
-      // the visible label sits in the key cell ("AbuseIPDB (IP)"), the anchor just says "Open"
-      var label = key ? key.textContent.replace(/\bOpen\b\s*↗?/i, "").trim() : "";
-      if (!label) label = (a.textContent || "").replace(/\bOpen\b\s*↗?/i, "").trim() || "Open";
-      var l = document.createElement("a");
-      l.href = a.getAttribute("href");
-      l.target = "_blank";
-      l.rel = "noopener noreferrer";
-      l.textContent = label;
-      bar.appendChild(l);
-    });
-    t.innerHTML = "";
-    t.appendChild(bar);
+    return lines.join("\n").trim();
   }
 
   function copy(text, btn) {
@@ -2454,10 +2328,6 @@
     document.body.removeChild(ta);
     if (done) done();
   }
-
-
-
-
 
   // ------------------------------------------------------------- integration
   function enrichNow() {

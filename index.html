@@ -2144,7 +2144,11 @@
                  cls: "n-final", tag: "LAST HOP" });
 
     var total = nodes.length * NW + (nodes.length - 1) * GAP;
-    var parts = ['<svg width="' + total + '" height="' + H + '" viewBox="0 0 ' + total + " " + H + '" role="img" aria-label="Email delivery path">'];
+    // Scale to the container instead of clipping: a long chain shrinks, it never hides a hop
+    // behind a scrollbar. Below ~620px the labels would be unreadable, so keep scrolling there.
+    var parts = ['<svg viewBox="0 0 ' + total + " " + H + '" preserveAspectRatio="xMidYMid meet" ' +
+      'style="width:100%;max-width:' + total + 'px;height:auto;min-width:' + Math.round(total * 0.62) + 'px" ' +
+      'role="img" aria-label="Email delivery path">'];
 
     nodes.forEach(function (n, i) {
       var x = i * (NW + GAP);

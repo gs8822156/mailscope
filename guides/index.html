@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Guides — email header analysis and phishing triage</title>
+<meta name="description" content="Every guide on MailScope: reading raw headers, SPF/DKIM/DMARC interpretation, triage templates, defanging and analysing .eml files safely." />
+<link rel="canonical" href="https://mailscope.org/guides/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/guides/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="Guides — email header analysis and phishing triage" />
+<meta property="og:description" content="Every guide on MailScope: reading raw headers, SPF/DKIM/DMARC interpretation, triage templates, defanging and analysing .eml files safely." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Guides — email header analysis and phishing triage" />
+<meta name="twitter:description" content="Every guide on MailScope: reading raw headers, SPF/DKIM/DMARC interpretation, triage templates, defanging and analysing .eml files safely." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Guides \u2014 email header analysis and phishing triage", "description": "Every guide on MailScope: reading raw headers, SPF/DKIM/DMARC interpretation, triage templates, defanging and analysing .eml files safely.", "url": "https://mailscope.org/guides/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/guides/">Guides</a><a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Index</div>
+  <h1>Email header analysis guides</h1>
+
+<p class="lead">Everything on this site about reading, authenticating and triaging email headers — plus the tools that do the boring parts.</p>
+
+<h2>Start here</h2>
+<ul>
+<li><a href="/phishing-email-header-analyzer/"><strong>Phishing email header analysis — the five fields that decide the verdict</strong></a><br>The 60-second workflow, end to end.</li>
+<li><a href="/phishing-triage-template/"><strong>Phishing triage template</strong></a><br>The ticket fields that survive audit, with a filled example.</li>
+</ul>
+
+<h2>Reference</h2>
+<ul>
+<li><a href="/how-to-read-email-headers/">How to read email headers, client by client</a> — Gmail, Outlook, Apple Mail, Thunderbird, .eml.</li>
+<li><a href="/email-header-fields-explained/">Email header fields explained</a> — what each field proves and who wrote it.</li>
+<li><a href="/email-header-cheatsheet/">Printable one-page cheat sheet (PDF)</a> — for the wall next to your monitor.</li>
+</ul>
+
+<h2>Authentication</h2>
+<ul>
+<li><a href="/spf-dkim-dmarc-check/">SPF, DKIM and DMARC — what a pass or fail actually proves</a></li>
+<li><a href="/dmarc-fail-spf-pass/">DMARC failed but SPF passed</a> — the most common confusing verdict.</li>
+</ul>
+
+<h2>Handling samples and indicators</h2>
+<ul>
+<li><a href="/analyze-eml-without-uploading/">Analysing a .eml without uploading it</a> — the data-processing argument, and a safe local workflow.</li>
+<li><a href="/how-to-defang-iocs/">How to defang URLs and IPs</a> — convention, edge cases, bulk handling.</li>
+<li><a href="/what-is-x-originating-ip/">What is X-Originating-IP?</a> — the field that misleads most triage.</li>
+</ul>
+
+<h2>Tooling</h2>
+<ul>
+<li><a href="/email-header-analyzer-alternatives/">Email header analyzer alternatives compared</a> — client-side vs SaaS vs CyberChef.</li>
+<li><a href="/">MailScope</a> — the analyzer itself: paste a header, nothing leaves the browser.</li>
+</ul>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/guides/">All guides</a></li><li><a href="/email-header-cheatsheet/">Cheat sheet (PDF)</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

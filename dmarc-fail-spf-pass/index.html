@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DMARC Failed but SPF Passed: What That Pair Means</title>
+<meta name="description" content="Why SPF can pass while DMARC fails on the same message, the three cases that are benign, the three that are not, and a decision table for triage." />
+<link rel="canonical" href="https://mailscope.org/dmarc-fail-spf-pass/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/dmarc-fail-spf-pass/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="DMARC Failed but SPF Passed: What That Pair Means" />
+<meta property="og:description" content="Why SPF can pass while DMARC fails on the same message, the three cases that are benign, the three that are not, and a decision table for triage." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="DMARC Failed but SPF Passed: What That Pair Means" />
+<meta name="twitter:description" content="Why SPF can pass while DMARC fails on the same message, the three cases that are benign, the three that are not, and a decision table for triage." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "DMARC Failed but SPF Passed: What That Pair Means", "description": "Why SPF can pass while DMARC fails on the same message, the three cases that are benign, the three that are not, and a decision table for triage.", "url": "https://mailscope.org/dmarc-fail-spf-pass/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/guides/">Guides</a><a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Authentication</div>
+  <h1>DMARC failed but SPF passed — what that pair actually means</h1>
+
+<p class="lead">This is the most common confusing verdict in email authentication, and it is usually benign — but the cases where it isn't are worth knowing cold.</p>
+
+<h2>What the pair actually says</h2>
+<pre><code>Authentication-Results: mx.example.com;
+       spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=esp-example.net;
+       dkim=fail (body hash mismatch) header.d=brand-example.com;
+       dmarc=fail header.from=brand-example.com</code></pre>
+<p>Three different domains are in play: the envelope sender (<code>smtp.mailfrom</code>), the signing domain (<code>header.d</code>) and the visible sender (<code>header.from</code>). SPF only ever judges the first. DMARC requires that <em>some</em> authenticated identifier matches the third. When the envelope belongs to a bulk sender and the signature is broken, you get exactly this shape: SPF passes for infrastructure you've never heard of, DMARC fails against the brand.</p>
+
+<h2>The benign explanation: a bulk sender with a broken signature</h2>
+<p>Marketing platforms send with their own bounce domain in <code>MAIL FROM</code>, so SPF passes for <code>esp-example.net</code>. For DMARC to pass, they must also sign with the brand's domain — most do, and alignment succeeds. It breaks when the message is modified in transit (a footer appended, a tracking pixel rewritten, a subject prefixed), which invalidates the body hash while leaving the envelope intact.</p>
+<p>How to confirm in thirty seconds: check <code>h=</code> in the <code>DKIM-Signature</code>. If <code>subject</code> is signed and the subject was rewritten by a list, the failure is explained. Check <code>bh=</code> — body hash — because that breaks on any body modification, including a disclaimer footer.</p>
+
+<h2>The three cases that are not benign</h2>
+<h3>1. The signing domain isn't the brand</h3>
+<p>Look at <code>header.d=</code>. If it says <code>esp-example.net</code> rather than <code>brand-example.com</code>, the brand never signed this message — the platform signed it as itself. Combined with SPF passing for the same infrastructure, you're looking at a message that was legitimately sent <em>by a platform</em> but never authorised <em>by the brand</em>. That's the shape of a lookalike domain or a hijacked ESP account.</p>
+
+<h3>2. The From domain is one character off</h3>
+<p>Alignment is a string comparison against the domain in <code>From</code>, so <code>brand-example.co</code> aligning with itself passes DMARC while impersonating <code>brand-example.com</code>. Never let a green verdict end the triage: check the domain, not just the icon.</p>
+
+<h3>3. DKIM fails for a domain you do trust, on a message you didn't send</h3>
+<p>A <code>fail</code> with <code>header.d=your-brand.com</code> and a body hash mismatch is what tampering looks like in transit — or a private key in the wrong hands. If you own the domain, this is a signal to review your DKIM selectors and key rotation.</p>
+
+<h2>Decision table</h2>
+<table>
+<tr><th>What you see</th><th>Most likely cause</th><th>Next step</th></tr>
+<tr><td>SPF pass (ESP domain), DKIM pass (<code>d=</code>=brand), DMARC pass</td><td>Healthy bulk mail</td><td>Close as legitimate-bulk</td></tr>
+<tr><td>SPF pass (ESP), DKIM fail body hash, DMARC fail</td><td>In-transit modification, list footer</td><td>Check <code>h=</code>/<code>bh=</code>, look for list headers</td></tr>
+<tr><td>SPF pass (ESP), DKIM pass but <code>d=</code>=ESP</td><td>Platform-signed, brand never authorised</td><td>Treat as suspicious; verify with the brand out-of-band</td></tr>
+<tr><td>SPF fail, DKIM fail, DMARC fail</td><td>Forgery or misconfigured sender</td><td>Quarantine, extract ingress IP</td></tr>
+<tr><td>SPF pass, DKIM fail, DMARC pass via SPF alignment</td><td>Envelope domain == From domain, signature broken</td><td>Legit but degraded; note it</td></tr>
+</table>
+
+<h2>What to write in the ticket</h2>
+<p>Name the mechanism, not just the result: "SPF passed for the ESP envelope domain while the signature claiming <code>brand-example.com</code> failed its body hash, so DMARC failed alignment; Reply-To points at a lookalike registered 2026-11-02." That sentence survives review; "DMARC failed" alone invites a reopening.</p>
+<p>Related: <a href="/spf-dkim-dmarc-check/">how each mechanism is evaluated</a> and <a href="/email-header-fields-explained/">the field reference</a>.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/guides/">All guides</a></li><li><a href="/email-header-cheatsheet/">Cheat sheet (PDF)</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

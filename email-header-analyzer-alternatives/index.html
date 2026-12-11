@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Email Header Analyzer Alternatives Compared (client-side vs SaaS)</title>
+<meta name="description" content="MailScope vs Microsoft Message Header Analyzer, MXToolbox, PhishTool and CyberChef: where parsing happens, what each is good at, and the data-handling cost." />
+<link rel="canonical" href="https://mailscope.org/email-header-analyzer-alternatives/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/email-header-analyzer-alternatives/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="Email Header Analyzer Alternatives Compared (client-side vs SaaS)" />
+<meta property="og:description" content="MailScope vs Microsoft Message Header Analyzer, MXToolbox, PhishTool and CyberChef: where parsing happens, what each is good at, and the data-handling cost." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Email Header Analyzer Alternatives Compared (client-side vs SaaS)" />
+<meta name="twitter:description" content="MailScope vs Microsoft Message Header Analyzer, MXToolbox, PhishTool and CyberChef: where parsing happens, what each is good at, and the data-handling cost." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Email Header Analyzer Alternatives Compared (client-side vs SaaS)", "description": "MailScope vs Microsoft Message Header Analyzer, MXToolbox, PhishTool and CyberChef: where parsing happens, what each is good at, and the data-handling cost.", "url": "https://mailscope.org/email-header-analyzer-alternatives/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/guides/">Guides</a><a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Comparison</div>
+  <h1>Email header analyzer alternatives, compared honestly</h1>
+
+<p class="lead">Five tools dominate this job, and they are not interchangeable: two run in your browser, two send your email to a server, one only looks at DNS. Choosing wrong is either a data-handling problem or a blind spot.</p>
+
+<h2>The comparison</h2>
+<table>
+<tr><th>Tool</th><th>Where parsing happens</th><th>Strength</th><th>Limit for phishing triage</th></tr>
+<tr><td><strong>MailScope</strong></td><td>Your browser (no upload)</td><td>Received chain, auth verdicts, decoded subjects, defanged IOCs, ticket-ready report</td><td>No live reputation lookups by default (links out to VirusTotal/AbuseIPDB)</td></tr>
+<tr><td><strong>Microsoft Message Header Analyzer</strong></td><td>Server (Microsoft-hosted)</td><td>Familiar to Exchange admins, hop-by-hop delays</td><td>Uploads the header to a third party; no ticket output, no defanging</td></tr>
+<tr><td><strong>MXToolbox Header Analyzer</strong></td><td>Server (vendor-hosted)</td><td>Strong surrounding DNS/blacklist suite</td><td>Uploads the header; header analysis is a side feature of a DNS product</td></tr>
+<tr><td><strong>PhishTool</strong></td><td>Server (SaaS, account required)</td><td>Case management, team workflow, reporting</td><td>Paid tiers; message content leaves your tenant</td></tr>
+<tr><td><strong>CyberChef</strong></td><td>Your browser</td><td>Anything at all, if you build the recipe</td><td>No email semantics: no auth verdicts, no Received parsing, no ticket output</td></tr>
+</table>
+
+<h2>How to choose</h2>
+<h3>If you handle client or regulated mail</h3>
+<p>Anything that uploads the message makes the vendor a processor. If you have no DPA, no retention terms and no approval for that data flow, the tool is out regardless of how good it is. That is the entire reason client-side tools exist, and it is worth checking yourself rather than trusting a privacy page: devtools → Network → paste → look for a POST.</p>
+
+<h3>If you need reputation fast</h3>
+<p>Server-side suites have the advantage of bundling blacklists and WHOIS in one screen. The honest workflow is a hybrid: parse locally, then paste the two or three indicators you extracted into the reputation service, rather than uploading the whole message to get there.</p>
+
+<h3>If you need a ticket, not a verdict</h3>
+<p>Most analysers stop at "here are the headers, formatted". The triage work is converting that into the six fields a queue needs — sender identity, ingress IP, auth verdicts, decoded subject, defanged IOCs, decision. That conversion is the part worth automating; everything upstream is parsing.</p>
+
+<h2>What none of them do for you</h2>
+<ul>
+<li><strong>Domain age and lookalike detection.</strong> A brand-new typosquat will pass every authentication check it owns.</li>
+<li><strong>Attachment behaviour.</strong> Hash it, look it up, never open it on a workstation.</li>
+<li><strong>The judgement call.</strong> "Passes DMARC" and "is trustworthy" are different statements, and the gap is where analysts earn their salary.</li>
+</ul>
+<p>If you want to test the browser-based claim on the tool this site is about: <a href="/">MailScope</a>, open devtools first. Background reading: <a href="/analyze-eml-without-uploading/">why uploading a .eml is a data-processing decision</a>.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/guides/">All guides</a></li><li><a href="/email-header-cheatsheet/">Cheat sheet (PDF)</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

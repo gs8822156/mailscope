@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Email Header Triage Cheat Sheet (printable) — MailScope</title>
+<meta name="description" content="A one-page printable cheat sheet for phishing triage: read order, verdict matrix for SPF/DKIM/DMARC, the five false alarms, defanging rules and the ticket fields." />
+<link rel="canonical" href="https://mailscope.org/email-header-cheatsheet/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/email-header-cheatsheet/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="Email Header Triage Cheat Sheet" />
+<meta property="og:description" content="One page: read order, SPF/DKIM/DMARC verdict matrix, five false alarms, defang rules, ticket fields." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Article","headline":"Email Header Triage Cheat Sheet","description":"One-page printable reference for phishing email header triage: read order, SPF/DKIM/DMARC verdict matrix, false alarms, defanging and ticket fields.","url":"https://mailscope.org/email-header-cheatsheet/","isAccessibleForFree":true,"publisher":{"@type":"Organization","name":"MailScope","url":"https://mailscope.org"}}
+</script>
+<style>
+  :root{
+    --ink:#111827; --ink-soft:#4b5563; --line:#d1d5db; --accent:#1d4ed8;
+    --pass:#15803d; --warn:#b45309; --fail:#b91c1c; --paper:#ffffff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:#f3f4f6; color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-size:13px; line-height:1.45;
+  }
+  .toolbar{max-width:960px;margin:0 auto;padding:14px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px}
+  .toolbar a{color:var(--accent);text-decoration:none;font-weight:600}
+  .toolbar .spacer{margin-left:auto}
+  .btn{background:var(--accent);color:#fff !important;padding:8px 14px;border-radius:6px;text-decoration:none;font-weight:600}
+  .sheet{max-width:960px;margin:0 auto 40px;background:var(--paper);padding:28px 32px 34px;border:1px solid var(--line);border-radius:8px}
+  header.masthead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:18px}
+  header.masthead h1{margin:0;font-size:22px;letter-spacing:-.01em}
+  header.masthead .sub{color:var(--ink-soft);font-size:12px;margin-top:3px}
+  header.masthead .brand{font-size:11px;color:var(--ink-soft);text-align:right;line-height:1.35}
+  .cols{column-count:2;column-gap:30px}
+  @supports not (column-count:2){ .cols{display:block} }
+  section{break-inside:avoid;margin-bottom:16px}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--accent);margin:0 0 6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+  ol,ul{margin:0;padding-left:16px}
+  li{margin-bottom:3px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:#f3f4f6;padding:0 3px;border-radius:3px}
+  table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:2px}
+  th,td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#f9fafb;font-weight:600}
+  .pass{color:var(--pass);font-weight:700}
+  .warn{color:var(--warn);font-weight:700}
+  .fail{color:var(--fail);font-weight:700}
+  .note{font-size:11px;color:var(--ink-soft);margin-top:4px}
+  footer.sheetfoot{margin-top:18px;border-top:1px solid var(--line);padding-top:8px;font-size:10.5px;color:var(--ink-soft);display:flex;justify-content:space-between;gap:12px}
+  @media print{
+    @page{size:A4;margin:11mm}
+    body{background:#fff;font-size:11.6px;line-height:1.4}
+    .toolbar{display:none}
+    .sheet{max-width:none;margin:0;border:0;border-radius:0;padding:0}
+    header.masthead h1{font-size:21px}
+    header.masthead{padding-bottom:12px;margin-bottom:16px}
+    .cols{column-gap:10mm}
+    section{margin-bottom:12px}
+    a{color:var(--ink);text-decoration:none}
+    h2{font-size:11.6px;margin-bottom:7px;padding-bottom:4px}
+    li{margin-bottom:4px}
+    table{font-size:10.6px}
+    th,td{padding:4px 6px}
+    code{font-size:10.6px;background:none;padding:0}
+    footer.sheetfoot{margin-top:14px;font-size:10px}
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <a href="/">&larr; MailScope</a>
+  <a href="/how-to-read-email-headers/">Read headers</a>
+  <a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a>
+  <span class="spacer"></span>
+  <a class="btn" href="/assets/email-header-triage-cheatsheet.pdf" download>Download PDF</a>
+</div>
+
+<div class="sheet">
+  <header class="masthead">
+    <div>
+      <h1>Email Header Triage — Cheat Sheet</h1>
+      <div class="sub">Phishing report in hand &rarr; verdict in sixty seconds</div>
+    </div>
+    <div class="brand">mailscope.org<br>client-side header analysis</div>
+  </header>
+
+  <div class="cols">
+
+    <section>
+      <h2>1. Read order</h2>
+      <ol>
+        <li><strong>Authentication-Results</strong> — written by your receiving server; most trustworthy line in the file.</li>
+        <li><strong>Received chain, bottom-up</strong> — the bottom line is where the message entered; its bracketed IP is your indicator.</li>
+        <li><strong>From / Return-Path / Reply-To</strong> — three identities. Disagreement is a signal.</li>
+        <li><strong>URLs + attachment names/hashes</strong> — the payload; defang before it goes in the ticket.</li>
+        <li><strong>Message-ID, X-Mailer, List-*</strong> — campaign and platform fingerprints.</li>
+      </ol>
+      <p class="note">Never read Received top-down: the top line is the last hop, usually your own server.</p>
+    </section>
+
+    <section>
+      <h2>2. Verdict matrix</h2>
+      <table>
+        <tr><th>SPF</th><th>DKIM</th><th>DMARC</th><th>Read it as</th></tr>
+        <tr><td class="pass">pass</td><td class="pass">pass</td><td class="pass">pass</td><td>Authenticated. Still check lookalike domain + payload.</td></tr>
+        <tr><td class="pass">pass</td><td>—</td><td class="fail">fail</td><td>Envelope/From mismatch &rarr; spoof or ESP rewrite. Compare domains.</td></tr>
+        <tr><td>—</td><td class="pass">pass</td><td class="fail">fail</td><td>Signed by a different domain than From &rarr; likely forgery.</td></tr>
+        <tr><td class="fail">fail</td><td class="fail">fail</td><td class="fail">fail</td><td>Unauthenticated. Treat as hostile unless proven otherwise.</td></tr>
+        <tr><td>—</td><td class="fail">fail</td><td>—</td><td>Body changed in transit: mailing list or tampering.</td></tr>
+      </table>
+      <p class="note">DMARC passes if <em>either</em> SPF or DKIM passes <em>and</em> aligns with the From domain. Relaxed = subdomain OK; strict = exact.</p>
+    </section>
+
+    <section>
+      <h2>3. Five false alarms</h2>
+      <ul>
+        <li><strong>Forwarding</strong> — breaks SPF, often DKIM body hash. Look for <code>ARC-*</code> headers.</li>
+        <li><strong>Mailing list</strong> — rewrites Subject, so a <code>h=subject</code> signature fails legitimately.</li>
+        <li><strong>Bulk ESP</strong> — sends with its own bounce domain: SPF passes, DMARC fails alignment.</li>
+        <li><strong>Subdomain signing</strong> — <code>d=brand.com</code> for <code>From: x@mail.brand.com</code> is normal under relaxed.</li>
+        <li><strong><code>spf=permerror</code></strong> — the sending domain's record exceeds 10 DNS lookups. Their bug, not an attack.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. What a pass does NOT prove</h2>
+      <ul>
+        <li>A <strong>lookalike domain</strong> with its own SPF/DKIM/DMARC passes everything.</li>
+        <li><strong>Compromised mailbox</strong> or hijacked ESP account — fully authenticated, still malicious.</li>
+        <li><strong>Display name</strong> is free text; only the domain is authenticated.</li>
+      </ul>
+      <p class="note">Authentication is a statement about a domain, never about a brand.</p>
+    </section>
+
+    <section>
+      <h2>5. Defang before pasting</h2>
+      <table>
+        <tr><th>Live</th><th>Defanged</th></tr>
+        <tr><td><code>https://x.example/a</code></td><td><code>hxxps://x[.]example/a</code></td></tr>
+        <tr><td><code>user@evil.example</code></td><td><code>user[@]evil[.]example</code></td></tr>
+        <tr><td><code>[.]</code> for dots, <code>[:]</code> for ports</td><td>assume the ticket is read on a proxy-less machine</td></tr>
+      </table>
+    </section>
+
+    <section>
+      <h2>6. Ticket fields</h2>
+      <ul>
+        <li>Reporter, date/time, Message-ID</li>
+        <li>From (display + address), Return-Path, Reply-To</li>
+        <li>Ingress IP + reverse DNS (bottom Received)</li>
+        <li>SPF / DKIM / DMARC verdicts, verbatim</li>
+        <li>Subject decoded (<code>=?UTF-8?B?…</code> is not a subject)</li>
+        <li>URLs defanged, attachment names + SHA-256</li>
+        <li>Verdict + <strong>the field that decided it</strong></li>
+        <li>Actions: block / purge / notify / IOC to TIP</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>7. Field quick reference</h2>
+      <table>
+        <tr><th>Field</th><th>Written by</th><th>Trust</th></tr>
+        <tr><td><code>Received</code> IPs</td><td>each relay</td><td class="pass">high</td></tr>
+        <tr><td><code>Authentication-Results</code></td><td>your MTA</td><td class="pass">high</td></tr>
+        <tr><td><code>Return-Path</code></td><td>receiving MTA</td><td class="pass">high</td></tr>
+        <tr><td><code>From</code>, <code>Reply-To</code>, <code>Subject</code></td><td>sender</td><td class="fail">none</td></tr>
+        <tr><td><code>X-Originating-IP</code></td><td>sender-side</td><td class="warn">low</td></tr>
+        <tr><td><code>X-Mailer</code>, <code>X-*</code></td><td>sender</td><td class="warn">fingerprint only</td></tr>
+      </table>
+    </section>
+
+    <section>
+      <h2>8. Sixty-second loop</h2>
+      <ol>
+        <li>Raw source, not a forwarded copy.</li>
+        <li>Auth verdicts for the aligned domain.</li>
+        <li>Bottom Received &rarr; ingress IP.</li>
+        <li>From vs Return-Path vs Reply-To.</li>
+        <li>URLs + hashes, defanged.</li>
+        <li>Verdict + deciding field, in one sentence.</li>
+      </ol>
+    </section>
+
+  </div>
+
+  <footer class="sheetfoot">
+    <span>MailScope — client-side email header analysis. Nothing you paste leaves the browser.</span>
+    <span>mailscope.org/email-header-cheatsheet</span>
+  </footer>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SPF, DKIM and DMARC: What a Pass or Fail Actually Proves</title>
+<meta name="description" content="How to read Authentication-Results, why SPF and DMARC disagree on legitimate bulk mail, forwarding and mailing-list false alarms, and the lookalike-domain trap." />
+<link rel="canonical" href="https://mailscope.org/spf-dkim-dmarc-check/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://mailscope.org/spf-dkim-dmarc-check/" />
+<meta property="og:site_name" content="MailScope" />
+<meta property="og:title" content="SPF, DKIM and DMARC: What a Pass or Fail Actually Proves" />
+<meta property="og:description" content="How to read Authentication-Results, why SPF and DMARC disagree on legitimate bulk mail, forwarding and mailing-list false alarms, and the lookalike-domain trap." />
+<meta property="og:image" content="https://mailscope.org/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="SPF, DKIM and DMARC: What a Pass or Fail Actually Proves" />
+<meta name="twitter:description" content="How to read Authentication-Results, why SPF and DMARC disagree on legitimate bulk mail, forwarding and mailing-list false alarms, and the lookalike-domain trap." />
+<meta name="twitter:image" content="https://mailscope.org/assets/og-image.png" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/docs.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "SPF, DKIM and DMARC: What a Pass or Fail Actually Proves", "description": "How to read Authentication-Results, why SPF and DMARC disagree on legitimate bulk mail, forwarding and mailing-list false alarms, and the lookalike-domain trap.", "url": "https://mailscope.org/spf-dkim-dmarc-check/", "inLanguage": "en", "isAccessibleForFree": true, "publisher": {"@type": "Organization", "name": "MailScope", "url": "https://mailscope.org"}}</script>
+
+</head>
+<body>
+
+<nav class="doc-nav">
+  <div class="doc-nav-inner">
+    <a class="doc-brand" href="/"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+  <path d="M14 2.5L4.5 6.5V13.2C4.5 19.1 8.55 24.45 14 25.8C19.45 24.45 23.5 19.1 23.5 13.2V6.5L14 2.5Z" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1.8"/>
+  <path d="M8.5 10.5L14 14.3L19.5 10.5" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8.5" y="10.2" width="11" height="8.2" rx="1.5" stroke="#93c5fd" stroke-width="1.5"/>
+</svg><span>MailScope</span><span class="doc-badge">BETA</span></a>
+    <div class="doc-nav-links">
+      <a href="/how-to-read-email-headers/">Read headers</a><a href="/email-header-fields-explained/" class="hide-sm">Field reference</a><a href="/spf-dkim-dmarc-check/" class="hide-sm">SPF/DKIM/DMARC</a><a href="/phishing-triage-template/" class="hide-sm">Triage template</a>
+      <a href="/" class="primary">Open analyzer</a>
+    </div>
+  </div>
+</nav>
+
+<main class="doc-wrap">
+  <div class="doc-meta">Authentication</div>
+  <h1>SPF, DKIM and DMARC: what a pass or fail actually proves</h1>
+
+<p class="lead">SPF, DKIM and DMARC answer three different questions, and most bad triage conclusions come from treating them as one. Here is what each one actually proves — and the false alarms that will otherwise waste your afternoon.</p>
+
+<h2>The three mechanisms, in one table</h2>
+<table>
+<tr><th>Mechanism</th><th>What it validates</th><th>Pass means</th><th>Does not mean</th></tr>
+<tr><td><strong>SPF</strong></td><td>The connecting IP is listed in the SPF record of the <em>envelope</em> sender (<code>Return-Path</code> / <code>MAIL FROM</code>).</td><td>That IP was authorised to send for that envelope domain.</td><td>Nothing about the <code>From</code> header the user sees.</td></tr>
+<tr><td><strong>DKIM</strong></td><td>A cryptographic signature over selected headers and the body, verified against a public key at <code>selector._domainkey.domain</code>.</td><td>The signed content was produced by whoever holds that domain's private key, and has not changed in transit.</td><td>Nothing about whether the domain is one you should trust.</td></tr>
+<tr><td><strong>DMARC</strong></td><td>Alignment: did SPF <em>or</em> DKIM pass for a domain that matches the visible <code>From</code> domain?</td><td>The visible sender domain is telling the truth about itself.</td><td>Nothing about the body, links, or intent.</td></tr>
+</table>
+<p>So: SPF checks infrastructure against an invisible domain, DKIM checks integrity against a signing domain, and DMARC is the only one that ties either result back to the domain a human actually reads.</p>
+
+<h2>Reading the verdict block</h2>
+<pre><code>Authentication-Results: mx.example.com;
+       spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=bounce.esp-example.net;
+       dkim=pass header.d=brand-example.com header.s=s1;
+       dmarc=pass (p=REJECT sp=REJECT) header.from=brand-example.com</code></pre>
+<ul>
+<li><code>smtp.mailfrom=</code> is the envelope domain — the one SPF is judged against. It is frequently an ESP's bounce domain, not the brand.</li>
+<li><code>header.d=</code> is the signing domain. For DMARC relaxed alignment, a subdomain of the From domain passes; for strict (<code>adkim=s</code>), it must match exactly.</li>
+<li><code>header.from=</code> is the visible From domain, the thing DMARC aligns to.</li>
+<li><code>p=</code> / <code>sp=</code> is what the domain owner asked receivers to do when DMARC fails: <code>none</code> (monitor), <code>quarantine</code> (spam folder), <code>reject</code>.</li>
+</ul>
+
+<h2>The five false alarms that look like attacks</h2>
+<h3>1. Forwarding breaks SPF — and often DKIM</h3>
+<p>A forwarder resends the message from its own IP, so SPF for the original envelope fails, and if it rewrites the subject or body, the DKIM body hash breaks too. ARC headers (<code>ARC-Authentication-Results</code>, <code>ARC-Seal</code>) preserve the original verdicts. No ARC and a broken chain on a message that was clearly forwarded is expected, not malicious.</p>
+
+<h3>2. Mailing lists rewrite the subject</h3>
+<p>A list that prefixes <code>[list-name]</code> to the Subject invalidates the DKIM signature covering that header. The signature "fails" while the message is entirely legitimate. Check <code>h=</code> in the DKIM-Signature: if <code>subject</code> is in the signed header list, that's the explanation.</p>
+
+<h3>3. Bulk senders rewrite the envelope</h3>
+<p>ESP platforms send with their own bounce domain in <code>MAIL FROM</code>. SPF passes for the ESP; DMARC fails alignment only if no DKIM signature for the brand domain is present. Many senders get this right — when they don't, you get the familiar "spf=pass, dmarc=fail" pair on entirely legitimate marketing mail.</p>
+
+<h3>4. Subdomain vs domain confusion</h3>
+<p><code>From: security@accounts.brand-example.com</code> signing with <code>d=brand-example.com</code> passes relaxed alignment and is normal practice. Strict alignment (<code>adkim=s</code>) would fail it — a policy choice by the domain owner, not an attack indicator.</p>
+
+<h3>5. A lookalike domain with perfect authentication</h3>
+<p>The inverse trap: <code>brand-example.co</code> with its own SPF, DKIM and DMARC passes everything, because the attacker controls the DNS. A green DMARC verdict on a domain one character away from the real one is still phishing. Authentication is not reputation.</p>
+
+<h2>SPF's structural limit: ten DNS lookups</h2>
+<p>SPF evaluation may trigger at most ten DNS lookups (<code>include</code>, <code>a</code>, <code>mx</code>, <code>ptr</code>, <code>exists</code>, <code>redirect</code>). Records that exceed it return <code>permerror</code>, which many receivers treat as a fail. If you see <code>spf=permerror</code> on legitimate mail, the sending domain's record is broken — worth telling the vendor, because mail is silently landing in spam.</p>
+
+<h2>What to do when the verdict says fail and your gut says legitimate</h2>
+<ol>
+<li>Check whether the <code>From</code> domain is the real one (typosquat/lookalike check first — this is the case that matters).</li>
+<li>Look for DKIM <code>d=</code> that aligns with the From domain even if SPF failed — DMARC passes on either.</li>
+<li>Check for ARC headers indicating forwarding.</li>
+<li>Compare the ingress IP in the bottom <code>Received</code> against the domain's published infrastructure (MX, ASN).</li>
+<li>Only then decide. And write down which of the five checks decided it — that sentence is the ticket.</li>
+</ol>
+<div class="callout"><strong>Reusable rule:</strong> a DMARC pass is evidence about a <em>domain</em>, never about a <em>brand</em>. The most common real-world miss is a fully authenticated message from a lookalike domain registered three days ago.</div>
+<p>Next: <a href="/phishing-triage-template/">turn the verdict into a ticket</a>, or see <a href="/email-header-fields-explained/">the field reference</a> while you work.</p>
+
+
+  <div class="cta">
+    <h2>Try it on the header you're holding</h2>
+    <p>Paste the raw header into MailScope and it parses the Received chain, authentication verdicts, encoded subjects and IOCs locally — nothing is uploaded, there is no account, and the report it produces is already defanged for a ticket.</p>
+    <a class="btn" href="/">Open MailScope</a>
+    <span class="btn-note">Runs entirely in your browser &middot; free &middot; no signup</span>
+  </div>
+</main>
+
+<footer class="doc-footer">
+  <div class="doc-footer-inner">
+    <ul><li><a href="/">Analyzer</a></li><li><a href="/phishing-email-header-analyzer/">Header analyzer</a></li><li><a href="/how-to-read-email-headers/">How to read headers</a></li><li><a href="/email-header-fields-explained/">Field reference</a></li><li><a href="/spf-dkim-dmarc-check/">SPF/DKIM/DMARC</a></li><li><a href="/analyze-eml-without-uploading/">Analyze .eml safely</a></li><li><a href="/phishing-triage-template/">Triage template</a></li></ul>
+    <p>MailScope analyses email headers client-side. No message content, header or IOC ever leaves the browser.</p>
+  </div>
+</footer>
+
+</body>
+</html>

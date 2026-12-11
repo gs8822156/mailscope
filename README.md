@@ -29,7 +29,9 @@ No external scripts, no fonts, no analytics, no images from third parties. If so
 
 | Output | Detail |
 |---|---|
-| **Verdict** | Malicious / Suspicious / Legitimate-bulk, with the reasoning spelled out and a recommended action |
+| **Authentication** | SPF / DKIM / DMARC exactly as the receiving MTA reported them, plus alignment — no interpretation |
+| **Signals to review** | A neutral checklist of divergences (alignment failures, lookalike Reply-To or link hosts, double extensions, first-hop IP, Message-ID domain) — facts, never a verdict |
+| **Next checks** | Suggested actions (out-of-band verification, domain age, sandbox the hash, consider a compromised account) |
 | **Links** | Every URL in the body, entity-decoded, deduped, **defanged**, flagged when the host is a lookalike of the From domain |
 | **Attachments** | Filename, declared type, decoded size, **SHA-256** of the bytes, double-extension flag — decoded in-memory, never rendered |
 | **Received chain** | Hop table (bottom-up) with HELO, IP, protocol and time deltas between hops |

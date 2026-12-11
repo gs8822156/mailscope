@@ -1850,6 +1850,16 @@
 .ms-table-wrap{overflow-x:auto}
 .ms-table td{padding:6px 8px;border-bottom:1px solid rgba(31,42,68,.55);color:var(--text-secondary);font-family:var(--font-mono);white-space:nowrap}
 .ms-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ms-auth{border:1px solid var(--border-subtle);border-radius:10px;padding:12px 14px;background:var(--bg-elevated)}
+.ms-auth.ms-ok{border-left:4px solid #22c55e}
+.ms-auth.ms-bad{border-left:4px solid #ef4444}
+.ms-auth.ms-unknown{border-left:4px solid var(--text-muted)}
+.ms-auth-row{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;color:var(--text-secondary)}
+.ms-auth-row strong{font-family:var(--font-mono);color:var(--text-primary)}
+.ms-auth-note{font-size:12.5px;color:var(--text-muted);margin-top:8px;border-top:1px solid var(--border-subtle);padding-top:8px}
+.ms-signals,.ms-checks{margin:0;padding-left:18px;font-size:13px;color:var(--text-secondary);line-height:1.6}
+.ms-signals li,.ms-checks li{margin-bottom:7px}
+.ms-checks li{color:var(--text-muted)}
 .ms-graph{overflow-x:auto;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;padding:12px 10px;margin:6px 0 14px}
 .ms-graph svg{display:block}
 .ms-graph .n-box{fill:var(--bg-elevated);stroke:var(--border-subtle)}
@@ -1931,6 +1941,13 @@
     var at = a.lastIndexOf("@");
     if (at === -1) return "";
     return a.slice(at + 1).replace(/[>).,;"']+$/, "");
+  }
+
+  // Accepts either an address (user@host) or a bare domain (envelope sender domains).
+  function domainFrom(v) {
+    var s = String(v || "").trim().replace(/^<|>$/g, "");
+    if (s.indexOf("@") !== -1) return domainOf(s);
+    return s.toLowerCase().replace(/[>).,;"']+$/, "");
   }
 
   function levenshtein(a, b) {
@@ -2085,52 +2102,69 @@
     return rows;
   }
 
-  function verdictOf(d) {
-    var reasons = [], level = "unknown";
-    var fromDom = d.fromDom;
-    var dmarcFail = /^Fail/i.test(d.dmarc || "");
-    var spfPass = /^Pass/i.test(d.spf || "");
-    var dkimFail = /^Fail/i.test(d.dkim || "");
-    var linkLookalike = d.links.filter(function (l) { return lookalike(l.host, fromDom); });
-    var replyLookalike = d.replyDom && lookalike(d.replyDom, fromDom);
+  // No verdict. Authentication is a fact about a domain, not a judgement about intent:
+  // a compromised mailbox passes every check. We report observations and let the analyst decide.
+  function observations(d) {
+    var signals = [], checks = [];
+    var fromDom = d.fromDom || "(unknown)";
 
-    if (dmarcFail) {
-      level = "malicious";
-      reasons.push("DMARC failed: the visible From domain (" + fromDom + ") is not authenticated by an aligned SPF or DKIM result.");
-      if (spfPass) reasons.push("SPF passed for " + (d.rpDom || d.returnPath) + ", which is the bulk sender's envelope domain, not the From domain — this is the classic spoof-through-an-ESP pattern.");
-      if (dkimFail) reasons.push("The DKIM signature claiming " + fromDom + " failed, so the message was altered or forged after signing.");
-    }
-    if (replyLookalike) {
-      level = level === "unknown" ? "suspicious" : level;
-      reasons.push("Reply-To (" + d.replyDom + ") is a lookalike of the From domain (" + fromDom + ") — replies are being steered to attacker-controlled infrastructure.");
-    }
-    if (linkLookalike.length) {
-      level = "malicious";
-      reasons.push("Body link(s) point at a lookalike of the From domain: " + linkLookalike.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ".");
-    }
-    if (d.attachments.some(function (a) { return a.doubleExt; })) {
-      level = "malicious";
-      reasons.push("Attachment uses a double extension — the real type is not the one the filename suggests.");
-    }
-    if (level === "unknown" && d.spf && d.dkim && d.dmarc &&
-        /^Pass/i.test(d.spf) && /^Pass/i.test(d.dkim) && /^Pass/i.test(d.dmarc)) {
-      level = "legitimate-bulk";
-      reasons.push("SPF, DKIM and DMARC all passed and align with " + fromDom + ". Authentication is clean — check the payload and intent separately.");
-      if (d.links.length) reasons.push(d.links.length + " link(s) extracted for reputation review.");
-    }
-    if (level === "unknown") {
-      level = "suspicious";
-      reasons.push("Authentication is incomplete or mixed; treat as unverified until the payload is reviewed.");
-    }
+    // --- authentication facts, as reported by the receiving server
+    var auth = {
+      spf: d.spf || "not reported",
+      dkim: d.dkim || "not reported",
+      dmarc: d.dmarc || "not reported",
+      aligned: (d.rpDom && d.fromDom && d.rpDom === d.fromDom) || false,
+      note: ""
+    };
+    if (/^Pass/i.test(d.dmarc || "")) auth.note = "DMARC aligned with " + fromDom + " as reported by the receiving MTA.";
+    else if (/^Fail/i.test(d.dmarc || "")) auth.note = "DMARC did not align with " + fromDom + " as reported by the receiving MTA.";
+    else auth.note = "No DMARC result was present in Authentication-Results.";
 
-    var action = {
-      malicious: "Block sender, purge matching messages, notify the reporter, push indicators to the TIP.",
-      suspicious: "Quarantine, verify with the sender out of band, review the extracted links before releasing.",
-      "legitimate-bulk": "Close as legitimate-bulk; record which checks decided it.",
-      unknown: "Manual review."
-    }[level];
+    // --- neutral observations
+    if (/^Fail/i.test(d.dmarc || "")) {
+      signals.push("DMARC did not align with the From domain (" + fromDom + ").");
+      if (/^Pass/i.test(d.spf || "") && d.rpDom && d.rpDom !== d.fromDom) {
+        signals.push("SPF passed for " + d.rpDom + ", which is the envelope domain, not the From domain — the message was sent through third-party infrastructure.");
+      }
+      if (/^Fail/i.test(d.dkim || "")) {
+        signals.push("The DKIM signature claiming " + fromDom + " did not verify.");
+      }
+    }
+    if (d.replyDom && d.fromDom && d.replyDom !== d.fromDom) {
+      signals.push("Reply-To domain (" + d.replyDom + ") differs from the From domain (" + d.fromDom + ").");
+      if (lookalike(d.replyDom, d.fromDom)) signals.push("Reply-To domain resembles the From domain (" + d.replyDom + " vs " + d.fromDom + ") — possible lookalike.");
+    }
+    var lk = d.links.filter(function (l) { return lookalike(l.host, d.fromDom); });
+    if (lk.length) {
+      signals.push(lk.length + " link(s) point at hosts resembling the From domain: " + lk.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ".");
+    }
+    if (d.links.length && d.fromDom) {
+      var offDomain = d.links.filter(function (l) { return l.host && l.host.indexOf(d.fromDom) === -1 && !lookalike(l.host, d.fromDom); });
+      if (offDomain.length) signals.push(offDomain.length + " link(s) point at domains unrelated to the sender (" + offDomain.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ").");
+    }
+    d.attachments.forEach(function (a) {
+      if (a.doubleExt) signals.push("Attachment \"" + a.name + "\" uses a double extension — the real type differs from the visible one.");
+      if (a.sha256) signals.push("Attachment \"" + a.name + "\" (" + (a.mime || "unknown type") + ", " + a.size + " bytes) — SHA-256 " + a.sha256.slice(0, 16) + "…");
+    });
+    if (d.chain.length) {
+      var first = d.chain[0];
+      if (first && first.ip) signals.push("First hop observed at " + first.ip + " (" + (first.from || "unknown HELO") + "), " + d.chain.length + " hop(s) in the chain.");
+    }
+    if (d.msgId && d.fromDom) {
+      var midDom = (d.msgId.match(/@([^>]+)>?$/) || [])[1] || "";
+      if (midDom && midDom.indexOf(d.fromDom) === -1) signals.push("Message-ID domain (" + midDom + ") differs from the From domain.");
+    }
+    if (!signals.length) signals.push("No divergence found in the fields this tool inspects. That is not a statement about intent — review the body and the sender's history.");
 
-    return { level: level, reasons: reasons, action: action };
+    // --- next checks, phrased as actions rather than conclusions
+    checks.push("Verify the request out of band, using a contact channel you already trust — not a reply to this message.");
+    if (d.replyDom && lookalike(d.replyDom, d.fromDom)) checks.push("Check registration age and reputation of " + d.replyDom + " before treating it as the sender.");
+    lk.forEach(function (l) { checks.push("Look up " + l.host + " (age, hosting, reputation) before anyone opens the link."); });
+    if (d.attachments.length) checks.push("Submit the attachment hash to a sandbox or reputation service; do not open the file on a workstation.");
+    if (/^Pass/i.test(d.dmarc || "")) checks.push("Authentication passed — still consider a compromised sender account: compare the message with this sender's normal behaviour and volume.");
+    checks.push("Check whether other reports share this ingress IP or Message-ID domain — repetition is the strongest signal you have.");
+
+    return { auth: auth, signals: signals, checks: checks };
   }
 
   // ------------------------------------------------------------------- render
@@ -2200,14 +2234,25 @@
     return '<div class="ms-graph">' + parts.join("") + "</div>";
   }
 
-  function buildExtras(d, v) {
+  function buildExtras(d) {
     var html = "";
 
-    // 1. verdict
-    html += section("Verdict", '<div class="ms-verdict ms-' + v.level + '">' +
-      '<div class="ms-verdict-level">' + esc(v.level.replace("-", " ").toUpperCase()) + "</div>" +
-      '<ul class="ms-reasons">' + v.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" +
-      '<div class="ms-action"><strong>Action:</strong> ' + esc(v.action) + "</div></div>");
+    // 1. authentication + observations (no verdict)
+    var ob = observations(d);
+    var authCls = /^Pass/i.test(ob.auth.dmarc || "") ? "ms-ok" : (/^Fail/i.test(ob.auth.dmarc || "") ? "ms-bad" : "ms-unknown");
+    html += section("Authentication (as reported by the receiving server)",
+      '<div class="ms-auth ' + authCls + '">' +
+      '<div class="ms-auth-row"><span>SPF</span><strong>' + esc(ob.auth.spf) + '</strong></div>' +
+      '<div class="ms-auth-row"><span>DKIM</span><strong>' + esc(ob.auth.dkim) + '</strong></div>' +
+      '<div class="ms-auth-row"><span>DMARC</span><strong>' + esc(ob.auth.dmarc) + '</strong></div>' +
+      '<div class="ms-auth-note">' + esc(ob.auth.note) + '</div></div>');
+
+    html += section("Signals to review (" + ob.signals.length + ")",
+      '<ul class="ms-signals">' + ob.signals.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" +
+      '<p class="ms-empty">Facts, not a verdict. A message can pass every check and still be an impersonation from a compromised account.</p>');
+
+    html += section("Suggested next checks",
+      '<ul class="ms-checks">' + ob.checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ul>");
 
     // 2. identity
     var idRows = [];
@@ -2293,14 +2338,13 @@
   }
 
   function render(d) {
-    var v = verdictOf(d);
     var host = document.getElementById("msExtras");
     if (!host) {
       host = document.createElement("div");
       host.id = "msExtras";
       panelDetails.insertBefore(host, panelDetails.firstChild);
     }
-    host.innerHTML = buildExtras(d, v);
+    host.innerHTML = buildExtras(d);
 
     // append to the copy-ready report (idempotent)
     var base = socOut.value || "";
@@ -2308,9 +2352,15 @@
     if (cut !== -1) base = base.slice(0, cut);
     var extra = [];
     extra.push("");
-    extra.push("Verdict: " + v.level.toUpperCase());
-    v.reasons.forEach(function (r) { extra.push("- " + r); });
-    extra.push("Action: " + v.action);
+    extra.push("Authentication (as reported by the receiving server):");
+    extra.push("  SPF: " + ob.auth.spf + "  |  DKIM: " + ob.auth.dkim + "  |  DMARC: " + ob.auth.dmarc);
+    extra.push("  " + ob.auth.note);
+    extra.push("");
+    extra.push("Signals to review:");
+    ob.signals.forEach(function (s) { extra.push("  - " + s); });
+    extra.push("");
+    extra.push("Suggested next checks:");
+    ob.checks.forEach(function (c) { extra.push("  - " + c); });
     if (d.links.length) {
       extra.push("");
       extra.push("Links (defanged):");
@@ -2398,7 +2448,7 @@
       headerPart: msg.headerPart,
       body: msg.body,
       fromDom: domainOf((headerValue(msg.headerPart, "From").match(/<([^>]+)>/) || [])[1] || headerValue(msg.headerPart, "From")),
-      rpDom: domainOf(headerValue(msg.headerPart, "Return-Path")),
+      rpDom: domainFrom(headerValue(msg.headerPart, "Return-Path")),
       replyDom: domainOf(headerValue(msg.headerPart, "Reply-To")),
       msgId: headerValue(msg.headerPart, "Message-ID"),
       spf: "", dkim: "", dmarc: "",
@@ -2417,7 +2467,7 @@
     }
     d.links = collectLinks(msg.body);
     d.attachments = collectAttachments(parseParts(msg.headerPart, msg.body));
-    if (!d.rpDom) d.rpDom = domainOf((auth.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "");
+    if (!d.rpDom) d.rpDom = domainFrom((auth.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "");
     d.returnPath = headerValue(msg.headerPart, "Return-Path") || ((auth.match(/smtp\.mailfrom=([^\s;]+)/i) || [])[1] || "");
 
     var jobs = d.attachments.map(function (a) {

@@ -1846,18 +1846,26 @@
 <style>
 
 /* ---- analyst module (alignment / signals / links / attachments / chain / export) ---- */
-.ms-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.ms-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);padding:6px 8px;border-bottom:1px solid var(--border-subtle)}
-.ms-table-wrap{overflow-x:auto}
-.ms-table td{padding:6px 8px;border-bottom:1px solid rgba(31,42,68,.55);color:var(--text-secondary);font-family:var(--font-mono);white-space:nowrap}
 .ms-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.ms-auth{border:1px solid var(--border-subtle);border-radius:10px;padding:12px 14px;background:var(--bg-elevated)}
+.ms-counts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin:10px 0 4px}
+.ms-more{font-size:12.5px}
+.ms-more>summary{cursor:pointer;list-style:none;padding:5px 11px;border:1px solid var(--border-subtle);border-radius:999px;color:var(--text-secondary);background:var(--bg-elevated);display:inline-block}
+.ms-more>summary::-webkit-details-marker{display:none}
+.ms-more>summary::after{content:" ▾";color:var(--text-muted)}
+.ms-more[open]>summary{border-color:var(--border-focus);color:var(--text-primary)}
+.ms-more[open]>summary::after{content:" ▴"}
+.ms-more .kv-table{margin-top:10px}
+.ms-more-wide{display:block;margin:8px 0}
+.ms-more-wide>summary{border-radius:8px;display:block}
+.ms-count{font-size:12.5px;color:var(--text-muted);padding:5px 11px;border:1px solid var(--border-subtle);border-radius:999px;background:var(--bg-elevated)}
+.ms-export{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.ms-auth{border:1px solid var(--border-subtle);border-radius:8px;padding:9px 12px;background:var(--bg-elevated)}
 .ms-auth.ms-ok{border-left:4px solid #22c55e}
 .ms-auth.ms-bad{border-left:4px solid #ef4444}
 .ms-auth.ms-unknown{border-left:4px solid var(--text-muted)}
 .ms-auth-row{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;color:var(--text-secondary)}
 .ms-auth-row strong{font-family:var(--font-mono);color:var(--text-primary)}
-.ms-auth-note{font-size:12.5px;color:var(--text-muted);margin-top:8px;border-top:1px solid var(--border-subtle);padding-top:8px}
+.ms-auth-note{font-size:12.5px;color:var(--text-secondary);line-height:1.5}
 .ms-signals,.ms-checks{margin:0;padding-left:18px;font-size:13px;color:var(--text-secondary);line-height:1.6}
 .ms-signals li,.ms-checks li{margin-bottom:7px}
 .ms-checks li{color:var(--text-muted)}
@@ -1947,6 +1955,8 @@
   }
 
   // Accepts either an address (user@host) or a bare domain (envelope sender domains).
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
   function domainFrom(v) {
     var s = String(v || "").trim().replace(/^<|>$/g, "");
     if (s.indexOf("@") !== -1) return domainOf(s);
@@ -2155,19 +2165,18 @@
     }
     var lk = d.links.filter(function (l) { return lookalike(l.host, d.fromDom); });
     if (lk.length) {
-      signals.push(lk.length + " link(s) point at hosts resembling the From domain: " + lk.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ".");
+      signals.push(plural(lk.length, "link") + " point" + (lk.length === 1 ? "s" : "") + " at a host resembling the From domain: " + lk.map(function (l) { return l.host; }).slice(0, 2).join(", ") + ".");
     }
     if (d.links.length && d.fromDom) {
       var offDomain = d.links.filter(function (l) { return l.host && l.host.indexOf(d.fromDom) === -1 && !lookalike(l.host, d.fromDom); });
-      if (offDomain.length) signals.push(offDomain.length + " link(s) point at domains unrelated to the sender (" + offDomain.map(function (l) { return l.host; }).slice(0, 3).join(", ") + ").");
+      if (offDomain.length) signals.push(plural(offDomain.length, "link") + " point" + (offDomain.length === 1 ? "s" : "") + " at an unrelated domain (" + offDomain.map(function (l) { return l.host; }).slice(0, 2).join(", ") + ").");
     }
     d.attachments.forEach(function (a) {
-      if (a.doubleExt) signals.push("Attachment \"" + a.name + "\" uses a double extension — the real type differs from the visible one.");
-      if (a.sha256) signals.push("Attachment \"" + a.name + "\" (" + (a.mime || "unknown type") + ", " + a.size + " bytes) — SHA-256 " + a.sha256.slice(0, 16) + "…");
+      // the hash is shown inside the attachment detail — repeating it here is noise
+      if (a.doubleExt) signals.push("Attachment uses a double extension: " + a.name);
     });
-    if (d.chain.length) {
-      var first = d.chain[0];
-      if (first && first.ip) signals.push("First hop observed at " + first.ip + " (" + (first.from || "unknown HELO") + "), " + d.chain.length + " hop(s) in the chain.");
+    if (d.chain.length && d.chain[0] && d.chain[0].ip) {
+      signals.push("First hop: " + d.chain[0].ip + " (" + (d.chain[0].from || "unknown HELO") + ").");
     }
     if (d.msgId && d.fromDom) {
       var midDom = (d.msgId.match(/@([^>]+)>?$/) || [])[1] || "";
@@ -2258,84 +2267,52 @@
   }
 
   function buildExtras(d) {
-    var html = "";
-
-    // 1. alignment only — SPF/DKIM/DMARC values already appear in the tiles above
     var ob = observations(d);
     var authCls = ob.auth.aligned ? "ms-ok" : (/^Fail$/i.test((d.dmarc || "").trim()) ? "ms-bad" : "ms-unknown");
+    var html = "";
+
+    // 1. one line: does the authenticated identity match the From domain?
     html += section("Identity alignment",
       '<div class="ms-auth ' + authCls + '"><div class="ms-auth-note">' + esc(ob.auth.line) + '</div></div>');
 
+    // 2. counts, compact — details on demand, nothing expanded by default
+    html += '<div class="ms-counts">' +
+      (d.links.length ? '<details class="ms-more"><summary>' + d.links.length + ' link' + (d.links.length > 1 ? "s" : "") + '</summary>' +
+        '<div class="kv-table">' + d.links.map(function (l) {
+          return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div><div class="kv-val">' + esc(defangUrl(l.url)) +
+            (lookalike(l.host, d.fromDom) ? ' <span class="pill pill-warn">lookalike</span>' : "") + "</div></div>";
+        }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-links">Copy list</button></div></details>' : "") +
+      (d.attachments.length ? '<details class="ms-more"><summary>' + d.attachments.length + ' attachment' + (d.attachments.length > 1 ? "s" : "") + '</summary>' +
+        '<div class="kv-table">' + d.attachments.map(function (a) {
+          return '<div class="kv-row"><div class="kv-key">' + esc(a.name) + '</div><div class="kv-val">' + esc(a.mime || "unknown") + " · " + a.size + " B" +
+            (a.doubleExt ? ' <span class="pill pill-warn">double extension</span>' : "") +
+            (a.sha256 ? '<br><span class="ms-hash">' + esc(a.sha256) + "</span>" : "") + "</div></div>";
+        }).join("") + '</div><div class="ms-btnrow"><button type="button" class="btn btn-sm" data-ms="copy-hashes">Copy hashes</button></div></details>' : "") +
+      (d.chain.length ? '<span class="ms-count">' + d.chain.length + ' hop' + (d.chain.length > 1 ? "s" : "") + '</span>' : "") +
+      "</div>";
+
+    // 3. the observations themselves
     html += section("Signals to review (" + ob.signals.length + ")",
-      '<ul class="ms-signals">' + ob.signals.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" +
-      '<p class="ms-empty">Facts, not a verdict. A message can pass every check and still be an impersonation from a compromised account.</p>');
+      '<ul class="ms-signals">' + ob.signals.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>");
 
-    html += section("Suggested next checks",
-      '<ul class="ms-checks">' + ob.checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ul>");
-
-    // 2. identity
-    var idRows = [];
-    idRows.push(["From domain", d.fromDom || "—"]);
-    idRows.push(["Return-Path domain", d.rpDom || "—"]);
-    if (d.replyDom) idRows.push(["Reply-To domain", d.replyDom + (lookalike(d.replyDom, d.fromDom) ? "  ← lookalike of From" : "")]);
-    var linkHosts = [];
-    d.links.forEach(function (l) { if (linkHosts.indexOf(l.host) === -1) linkHosts.push(l.host); });
-    if (linkHosts.length) idRows.push(["Link host(s)", linkHosts.slice(0, 6).join(", ") + (linkHosts.length > 6 ? " …" : "")]);
-    html += section("Identity & Alignment", kvRows(idRows));
-
-    // 3. links
-    if (d.links.length) {
-      var lrows = d.links.map(function (l) {
-        var bad = lookalike(l.host, d.fromDom) ? ' <span class="pill pill-warn">lookalike</span>' : "";
-        return '<div class="kv-row"><div class="kv-key">' + esc(l.host) + '</div>' +
-               '<div class="kv-val">' + esc(defangUrl(l.url)) + bad + "</div></div>";
-      }).join("");
-      html += section("Links in the body (" + d.links.length + ")",
-        '<div class="kv-table">' + lrows + "</div>" +
-        '<div class="ms-btnrow"><button type="button" class="btn btn-primary btn-sm" data-ms="copy-links">Copy defanged list</button></div>');
-    } else {
-      html += section("Links in the body", '<p class="ms-empty">No URLs found in the body. If this is a header-only paste, that is expected.</p>');
-    }
-
-    // 4. attachments
-    if (d.attachments.length) {
-      var arows = d.attachments.map(function (a) {
-        var flags = [];
-        if (a.doubleExt) flags.push('<span class="pill pill-warn">double extension</span>');
-        return '<div class="kv-row"><div class="kv-key">' + esc(a.name) + '</div>' +
-               '<div class="kv-val">' + esc(a.mime || "unknown type") + " &middot; " + a.size + " bytes" +
-               (a.sha256 ? '<br><span class="ms-hash">SHA-256: ' + esc(a.sha256) + "</span>" : "") +
-               (flags.length ? "<br>" + flags.join(" ") : "") + "</div></div>";
-      }).join("");
-      html += section("Attachments (" + d.attachments.length + ")",
-        '<div class="kv-table">' + arows + "</div>" +
-        '<div class="ms-btnrow"><button type="button" class="btn btn-primary btn-sm" data-ms="copy-hashes">Copy hashes</button></div>');
-    }
-
-    // 5. received chain
+    // 4. path — graph only, no table
     if (d.chain.length) {
-      var rows = d.chain.map(function (h) {
-        var delta = (h.delta === null) ? "—" : (h.delta >= 0 ? "+" + h.delta + "s" : h.delta + "s");
-        return "<tr><td>" + h.n + "</td><td>" + esc(h.from || "—") + "</td><td>" + esc(h.by || "—") +
-               "</td><td>" + esc(h.ip || "—") + "</td><td>" + esc(h.proto || "—") +
-               "</td><td>" + esc(delta) + "</td></tr>";
-      }).join("");
-      html += section("Received chain (" + d.chain.length + " hops, bottom-up)",
+      html += section("Delivery path",
         chainSvg(d.chain) +
-        '<div class="ms-table-wrap"><table class="ms-table"><thead><tr><th>#</th><th>from</th><th>by</th><th>IP</th><th>proto</th><th>Δ t</th></tr></thead>' +
-        "<tbody>" + rows + "</tbody></table></div>" +
-        '<p class="ms-empty">Hop 1 is the first hop this header records — a sender can remove earlier ones, so it is not proof of origin. The chain ends at the last server that wrote a Received header: delivery, quarantine and rejection all happen after that and are not visible here. A large Δ t between hops, or a HELO name that does not match its IP, is worth a line in the ticket.</p>');
+        '<p class="ms-empty">Ends at the last server that wrote a Received header — delivery, quarantine and rejection are not visible here.</p>');
     }
 
-    // 6. export
-    html += section("Export",
-      '<div class="ms-btnrow">' +
+    // 5. next checks, collapsed
+    html += '<details class="ms-more ms-more-wide"><summary>Suggested next checks (' + ob.checks.length + ')</summary>' +
+      '<ul class="ms-checks">' + ob.checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ul></details>";
+
+    // 6. export — buttons only
+    html += '<div class="ms-btnrow ms-export">' +
       '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-full">Copy full triage</button>' +
-      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-iocs">Copy IOCs (CSV)</button>' +
-      '<button type="button" class="btn btn-primary btn-sm" data-ms="copy-stix">Copy STIX-lite</button>' +
-      '<button type="button" class="btn btn-sm" data-ms="share">Copy share link</button>' +
-      "</div>" +
-      '<p class="ms-empty">"Copy full triage" combines the report above with everything in this panel. The report textarea itself is left untouched. The share link carries the header inside the URL fragment: no server, nothing uploaded.</p>');
+      '<button type="button" class="btn btn-sm" data-ms="copy-iocs">IOCs (CSV)</button>' +
+      '<button type="button" class="btn btn-sm" data-ms="copy-stix">STIX-lite</button>' +
+      '<button type="button" class="btn btn-sm" data-ms="share">Share link</button>' +
+      "</div>";
 
     return html;
   }

@@ -966,7 +966,7 @@
       </svg>
     </div>
     <h1>Analyze email headers instantly</h1>
-    <p>Extract authentication verdicts, sender infrastructure, and sanitized SOC reports directly in your browser. Nothing is ever sent to a server.</p>
+    <p>Extract authentication results, identity alignment, the delivery path and a sanitized, ticket-ready report — directly in your browser. Nothing is ever sent to a server.</p>
   </section>
 
   <!-- Minimal Centered Mode Tabs -->
@@ -1135,7 +1135,7 @@
     <ul class="roadmap-list">
       <li class="roadmap-item">
         <strong>v1.0 (Live Now) — Client-Side Header Analyzer</strong>
-        <span>Instant RFC 2047 UTF-8 decoding, SPF/DKIM/DMARC verdicts, IP/URL defanging, and copy-ready SOC reports.</span>
+        <span>Instant RFC 2047 UTF-8 decoding, SPF/DKIM/DMARC results with alignment, IP/URL defanging, and copy-ready SOC reports.</span>
       </li>
       <li class="roadmap-item">
         <strong>Coming Soon — IOC Enrichment</strong>
@@ -1833,18 +1833,7 @@
 </script>
 <style>
 
-/* ---- analyst module (verdict / links / attachments / chain / export) ---- */
-.ms-verdict{border:1px solid var(--border-subtle);border-left:4px solid var(--text-muted);border-radius:10px;padding:14px 16px;background:var(--bg-elevated)}
-.ms-verdict.ms-malicious{border-left-color:#ef4444;background:rgba(239,68,68,.08)}
-.ms-verdict.ms-suspicious{border-left-color:#f59e0b;background:rgba(245,158,11,.08)}
-.ms-verdict.ms-legitimate-bulk{border-left-color:#22c55e;background:rgba(34,197,94,.08)}
-.ms-verdict-level{font-size:12px;font-weight:800;letter-spacing:.09em;margin-bottom:8px}
-.ms-malicious .ms-verdict-level{color:#ef4444}
-.ms-suspicious .ms-verdict-level{color:#f59e0b}
-.ms-legitimate-bulk .ms-verdict-level{color:#22c55e}
-.ms-reasons{margin:0 0 10px;padding-left:18px;font-size:13px;color:var(--text-secondary);line-height:1.55}
-.ms-reasons li{margin-bottom:6px}
-.ms-action{font-size:13px;color:var(--text-primary)}
+/* ---- analyst module (alignment / signals / links / attachments / chain / export) ---- */
 .ms-table{width:100%;border-collapse:collapse;font-size:12.5px}
 .ms-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);padding:6px 8px;border-bottom:1px solid var(--border-subtle)}
 .ms-table-wrap{overflow-x:auto}
@@ -1878,12 +1867,13 @@
 
 </style>
 
-<!-- MailScope analyst module: verdict, links, attachments, chain, export -->
+<!-- MailScope analyst module: alignment, signals, links, attachments, chain, export -->
 <script>
 /* MailScope — analyst module (additive; does not touch the existing parser).
  *
  * Adds the things a phishing triage actually needs and that the base app omits:
- *   1. Verdict + reasons (replaces "1/3 auth" as the decision)
+ *   1. Identity alignment + signals to review (no verdict: authentication is a fact about
+ *      a domain, not a judgement about intent — a compromised mailbox passes everything)
  *   2. Links extracted from the body, decoded and defanged, with copy-all
  *   3. Attachments: filename, real extension, declared type, SHA-256 of decoded bytes
  *   4. Received chain table: hops, time deltas, HELO/PTR mismatch
@@ -2108,28 +2098,22 @@
     var signals = [], checks = [];
     var fromDom = d.fromDom || "(unknown)";
 
-    // --- authentication facts, as reported by the receiving server
-    var auth = {
-      spf: d.spf || "not reported",
-      dkim: d.dkim || "not reported",
-      dmarc: d.dmarc || "not reported",
-      aligned: (d.rpDom && d.fromDom && d.rpDom === d.fromDom) || false,
-      note: ""
-    };
-    if (/^Pass/i.test(d.dmarc || "")) auth.note = "DMARC aligned with " + fromDom + " as reported by the receiving MTA.";
-    else if (/^Fail/i.test(d.dmarc || "")) auth.note = "DMARC did not align with " + fromDom + " as reported by the receiving MTA.";
-    else auth.note = "No DMARC result was present in Authentication-Results.";
+    // --- authentication: the tiles above already print the SPF/DKIM/DMARC values.
+    // What they do not say is whether those results ALIGN with the From domain (DMARC alignment).
+    var auth = { aligned: false, line: "" };
+    if (/^Pass/i.test(d.dmarc || "")) {
+      auth.aligned = true;
+      auth.line = "Aligned with " + fromDom + ": the authenticated identity matches the From domain.";
+    } else if (/^Fail/i.test(d.dmarc || "")) {
+      auth.line = "Not aligned with " + fromDom + ": the message authenticated as something other than the From domain.";
+      if (/^Pass/i.test(d.spf || "") && d.rpDom && d.rpDom !== d.fromDom) {
+        auth.line += " SPF passed for " + d.rpDom + " — the envelope sender, i.e. third-party sending infrastructure.";
+      }
+    } else {
+      auth.line = "No DMARC result was present in Authentication-Results, so alignment cannot be determined from this header.";
+    }
 
     // --- neutral observations
-    if (/^Fail/i.test(d.dmarc || "")) {
-      signals.push("DMARC did not align with the From domain (" + fromDom + ").");
-      if (/^Pass/i.test(d.spf || "") && d.rpDom && d.rpDom !== d.fromDom) {
-        signals.push("SPF passed for " + d.rpDom + ", which is the envelope domain, not the From domain — the message was sent through third-party infrastructure.");
-      }
-      if (/^Fail/i.test(d.dkim || "")) {
-        signals.push("The DKIM signature claiming " + fromDom + " did not verify.");
-      }
-    }
     if (d.replyDom && d.fromDom && d.replyDom !== d.fromDom) {
       signals.push("Reply-To domain (" + d.replyDom + ") differs from the From domain (" + d.fromDom + ").");
       if (lookalike(d.replyDom, d.fromDom)) signals.push("Reply-To domain resembles the From domain (" + d.replyDom + " vs " + d.fromDom + ") — possible lookalike.");
@@ -2237,15 +2221,11 @@
   function buildExtras(d) {
     var html = "";
 
-    // 1. authentication + observations (no verdict)
+    // 1. alignment only — SPF/DKIM/DMARC values already appear in the tiles above
     var ob = observations(d);
-    var authCls = /^Pass/i.test(ob.auth.dmarc || "") ? "ms-ok" : (/^Fail/i.test(ob.auth.dmarc || "") ? "ms-bad" : "ms-unknown");
-    html += section("Authentication (as reported by the receiving server)",
-      '<div class="ms-auth ' + authCls + '">' +
-      '<div class="ms-auth-row"><span>SPF</span><strong>' + esc(ob.auth.spf) + '</strong></div>' +
-      '<div class="ms-auth-row"><span>DKIM</span><strong>' + esc(ob.auth.dkim) + '</strong></div>' +
-      '<div class="ms-auth-row"><span>DMARC</span><strong>' + esc(ob.auth.dmarc) + '</strong></div>' +
-      '<div class="ms-auth-note">' + esc(ob.auth.note) + '</div></div>');
+    var authCls = ob.auth.aligned ? "ms-ok" : (/^Fail/i.test(d.dmarc || "") ? "ms-bad" : "ms-unknown");
+    html += section("Identity alignment",
+      '<div class="ms-auth ' + authCls + '"><div class="ms-auth-note">' + esc(ob.auth.line) + '</div></div>');
 
     html += section("Signals to review (" + ob.signals.length + ")",
       '<ul class="ms-signals">' + ob.signals.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" +
@@ -2352,9 +2332,7 @@
     if (cut !== -1) base = base.slice(0, cut);
     var extra = [];
     extra.push("");
-    extra.push("Authentication (as reported by the receiving server):");
-    extra.push("  SPF: " + ob.auth.spf + "  |  DKIM: " + ob.auth.dkim + "  |  DMARC: " + ob.auth.dmarc);
-    extra.push("  " + ob.auth.note);
+    extra.push("Identity alignment: " + ob.auth.line);
     extra.push("");
     extra.push("Signals to review:");
     ob.signals.forEach(function (s) { extra.push("  - " + s); });

@@ -1864,14 +1864,14 @@
 .ms-graph{overflow-x:auto;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;padding:12px 10px;margin:6px 0 14px}
 .ms-graph svg{display:block}
 .ms-graph .n-box{fill:var(--bg-elevated);stroke:var(--border-subtle)}
-.ms-graph .n-origin{stroke:#ef4444}
-.ms-graph .n-final{stroke:#22c55e}
+.ms-graph .n-entry{stroke:#f59e0b}
+.ms-graph .n-final{stroke:var(--text-muted);stroke-dasharray:4 3}
 .ms-graph .n-label{fill:var(--text-primary);font:600 11px var(--font-sans)}
 .ms-graph .n-sub{fill:var(--text-muted);font:10px var(--font-mono)}
 .ms-graph .n-tag{fill:var(--text-muted);font:9px var(--font-sans);letter-spacing:.08em}
 .ms-graph .arrow{stroke:var(--border-focus);stroke-width:1.6;fill:none}
-.ms-graph .arrow-ext{stroke:#ef4444}
-.ms-graph .arrow-last{stroke:#22c55e}
+.ms-graph .arrow-ext{stroke:#f59e0b}
+.ms-graph .arrow-unknown{stroke:var(--text-muted);stroke-dasharray:3 3}
 .ms-graph .a-label{fill:var(--text-secondary);font:9.5px var(--font-mono)}
 .ms-hash{font-size:11px;color:var(--text-muted);word-break:break-all}
 .ms-empty{font-size:12.5px;color:var(--text-muted);margin:8px 0 0}
@@ -2215,16 +2215,20 @@
     var nodes = [];
     nodes.push({ label: chain[0].from || "unknown sender",
                  sub: chain[0].ip ? defangDomain(chain[0].ip) : "no IP seen",
-                 cls: "n-origin", tag: "ORIGIN" });
+                 cls: "n-entry", tag: "FIRST RECORDED HOP" });
     chain.forEach(function (h, i) {
       // the address of the server named in `by` is the `from` IP of the NEXT hop
       var own = (chain[i + 1] && chain[i + 1].ip) || "";
       nodes.push({ label: h.by || ("relay " + (i + 1)),
                    sub: own ? defangDomain(own) : "internal",
-                   cls: (i === chain.length - 1 ? "n-final" : ""),
+                   cls: "",
                    tag: "HOP " + (i + 1) });
     });
-    nodes.push({ label: "Recipient inbox", sub: "delivered", cls: "n-final", tag: "INBOX" });
+    // The header ends here. Whether the message was delivered, quarantined or rejected
+    // happens after the last recorded hop and is not observable from these headers.
+    nodes.push({ label: "End of recorded chain",
+                 sub: "delivery not evidenced",
+                 cls: "n-final", tag: "LAST HOP" });
 
     var total = nodes.length * NW + (nodes.length - 1) * GAP;
     var parts = ['<svg width="' + total + '" height="' + H + '" viewBox="0 0 ' + total + " " + H + '" role="img" aria-label="Email delivery path">'];
@@ -2239,7 +2243,7 @@
       if (i < nodes.length - 1) {
         var ax = x + NW, ay = TOP + NH / 2, bw = GAP;
         var hop = chain[Math.min(i, chain.length - 1)];
-        var cls = (i === 0 ? " arrow-ext" : (i === nodes.length - 2 ? " arrow-last" : ""));
+        var cls = (i === 0 ? " arrow-ext" : (i === nodes.length - 2 ? " arrow-unknown" : ""));
         parts.push('<path class="arrow' + cls + '" d="M' + (ax + 2) + " " + ay + " L" + (ax + bw - 8) + " " + ay + '"/>');
         parts.push('<path class="arrow' + cls + '" d="M' + (ax + bw - 12) + " " + (ay - 4) + " L" + (ax + bw - 7) + " " + ay + " L" + (ax + bw - 12) + " " + (ay + 4) + '"/>');
         var lbl = (hop.proto || "") + (hop.delta !== null && hop.delta !== undefined ? "  Δ" + hop.delta + "s" : "");
@@ -2320,7 +2324,7 @@
         chainSvg(d.chain) +
         '<div class="ms-table-wrap"><table class="ms-table"><thead><tr><th>#</th><th>from</th><th>by</th><th>IP</th><th>proto</th><th>Δ t</th></tr></thead>' +
         "<tbody>" + rows + "</tbody></table></div>" +
-        '<p class="ms-empty">Hop 1 is where the message entered. A large Δ t between hops, or a HELO name that does not match its IP, is worth a line in the ticket.</p>');
+        '<p class="ms-empty">Hop 1 is the first hop this header records — a sender can remove earlier ones, so it is not proof of origin. The chain ends at the last server that wrote a Received header: delivery, quarantine and rejection all happen after that and are not visible here. A large Δ t between hops, or a HELO name that does not match its IP, is worth a line in the ticket.</p>');
     }
 
     // 6. export
@@ -2410,7 +2414,7 @@
     }
     if (d.chain.length) {
       lines.push("");
-      lines.push("Received chain (bottom-up):");
+      lines.push("Received chain (bottom-up; first hop = first recorded, delivery state not observable):");
       d.chain.forEach(function (h2) {
         lines.push("  " + h2.n + ". from " + (h2.from || "?") + " by " + (h2.by || "?") +
                    (h2.ip ? " [" + defangDomain(h2.ip) + "]" : "") +
